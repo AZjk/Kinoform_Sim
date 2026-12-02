@@ -3,11 +3,11 @@ import scipy.constants as const
 import matplotlib.pyplot as plt
 import xraylib as xrl
 import os, sys, functools
+import pytest
 from pathlib import Path
 
-from ..propagators import *
-from ..classes import *
-from ..metrics import *
+from kinoform_sim.optics import *
+from kinoform_sim.evaluation.metrics import *
 
 script_dir = Path(__file__).resolve().parent
 savedir = (script_dir / "test_figs" / "lens_test").resolve()
@@ -65,6 +65,7 @@ def test_standard_lens_1D():
     plt.savefig(os.path.join(savedir, "1D_Thin_Lens"))
 
 
+@pytest.mark.slow
 def test_standard_lens_2D():
     print("Testing Standard Lens (2D)...")
     Lx, Ly, Lz = 0.025, 0.025, 10000

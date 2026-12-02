@@ -5,8 +5,7 @@ import matplotlib.colors as colors
 import os, functools
 from pathlib import Path
 
-from ..propagators import *
-from ..classes import *
+from kinoform_sim.optics import *
 
 script_dir = Path(__file__).resolve().parent
 savedir = (script_dir / "test_figs" / "diffraction_test").resolve()
@@ -57,6 +56,7 @@ def test_slit_aperture_1D(width):
 
     print(f"  Max Absolute Error (normalized): {err_abs.max():.6e}")
     print(f"  Max Relative Error:              {err_rel.max():.6e}")
+    assert err_abs.max() < 0.03, "simulated slit pattern departs from the Fraunhofer pattern"
 
     # --- Plotting ---
     fig, ax = plt.subplots(nrows=1, ncols=3, figsize=(14, 4))
@@ -85,7 +85,7 @@ def test_slit_aperture_1D(width):
               xlim=(-width * 1e3, width * 1e3))
 
     plt.savefig(os.path.join(savedir, "1D_SingleSlit_Diffraction"))
-    plt.show()
+    plt.close("all")
 
 
 
@@ -201,7 +201,7 @@ def test_circular_aperture_1D(width, height):
               xlim=(-width * 1e3, width * 1e3))
 
     plt.savefig(os.path.join(savedir, "Circular_Aperture_Central_Slice"))
-    plt.show()
+    plt.close("all")
 
     
 def test_circular_aperture_2D(width, height):
@@ -249,6 +249,7 @@ def test_circular_aperture_2D(width, height):
     print("Maximum Error:", np.max(err))
     idx = np.unravel_index(np.argmax(err), err.shape)
     print("Maximum Relative Error:", np.max(err)/I_th[idx])
+    assert np.max(err) < 5e-3, "simulated pattern departs from the Airy pattern"
     ax[0, 3].imshow(err, cmap="Greys_r", extent=[-Lx/2, Lx/2, -Ly/2, Ly/2])
     ax[0, 3].set(title="Error", xlim=(-width, width), ylim=(-height, height))
     fig.colorbar(im, ax=ax, orientation='vertical', fraction=0.02, pad=0.04, label='Intensity')

@@ -6,9 +6,8 @@ import xraylib as xrl
 import os, functools
 from pathlib import Path
 
-from ..propagators import *
-from ..metrics.metrics import *
-from ..classes import *
+from kinoform_sim.optics import *
+from kinoform_sim.evaluation.metrics import *
 
 
 script_dir = Path(__file__).resolve().parent

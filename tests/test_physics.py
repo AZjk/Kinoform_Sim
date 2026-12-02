@@ -5,9 +5,9 @@ import xraylib as xrl
 import os, sys
 from pathlib import Path
 
-from ..propagators import AngularSpectrum
-from ..classes import *
-from ..metrics import *
+from kinoform_sim.optics import AngularSpectrum
+from kinoform_sim.optics import *
+from kinoform_sim.evaluation.metrics import *
 
 F = WaveFunctions()
 
@@ -40,10 +40,12 @@ def test_power_conservation_freespace():
     _report("Initial (z=0)", source, P_in)
 
     source.propagate(f / 2, propagator)
-    _report(f"After z = f/2 = {f/2} m", source, P_in)
+    _, eff_half = _report(f"After z = f/2 = {f/2} m", source, P_in)
 
     source.propagate(f / 2, propagator)
-    _report(f"After z = f   = {f} m", source, P_in)
+    _, eff_full = _report(f"After z = f   = {f} m", source, P_in)
+
+    assert abs(eff_half - 1) < 1e-6 and abs(eff_full - 1) < 1e-6, "free-space propagation must conserve power"
 
 
 def test_power_conservation_kinoform():
@@ -72,13 +74,16 @@ def test_power_conservation_kinoform():
 
 
     lens.transform(source)
-    _report("Post-lens (z=0+)", source, P_in)
+    _, eff_lens = _report("Post-lens (z=0+)", source, P_in)
 
     source.propagate(f / 2, propagator)
     _report(f"After z = f/2 = {f/2} m", source, P_in)
 
     source.propagate(f / 2, propagator)
-    _report(f"At focal plane (z=f)", source, P_in)
+    _, eff_focus = _report(f"At focal plane (z=f)", source, P_in)
+
+    assert 0 < eff_lens < 1, "the lens absorbs, so it must transmit less power than it receives"
+    assert abs(eff_focus - eff_lens) < 5e-3, "power must be conserved between the lens and the focus"
 
 
 if __name__ == "__main__":

@@ -5,9 +5,8 @@ import xraylib as xrl
 import os, sys
 from pathlib import Path
 
-from ..classes import *
-from ..metrics import *
-from ..propagators import *
+from kinoform_sim.optics import *
+from kinoform_sim.evaluation.metrics import *
 
 script_dir = Path(__file__).resolve().parent
 savedir = (script_dir / "test_figs" / "polychromatic_test").resolve()
@@ -65,7 +64,7 @@ def test_init_shapes():
         for precision in ("double", "single"):
             for waveform_cls, kwargs in _beams():
                 sim = _make_sim(dim, precision)
-                wave = _make_poly(waveform_cls, energies, weights, sim, z=0, **kwargs)
+                wave = _make_poly(waveform_cls, energies, weights, sim, z=0, register=True, **kwargs)
                 spatial = (N,) if dim == 1 else (N_2D, N_2D)
                 spec_shape = (N_SPEC,) + (1,)*dim
 

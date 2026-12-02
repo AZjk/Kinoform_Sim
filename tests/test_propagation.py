@@ -4,9 +4,8 @@ import matplotlib.pyplot as plt
 import os, sys, functools
 from pathlib import Path
 
-from ..propagators import *
-from ..classes import *
-from ..metrics import *
+from kinoform_sim.optics import *
+from kinoform_sim.evaluation.metrics import *
 
 script_dir = Path(__file__).resolve().parent
 savedir = (script_dir / "test_figs" / "propagation_test").resolve()
@@ -46,6 +45,7 @@ def test_gaussian_1D(propagation_func):
     err = np.abs(I_sim_norm - I_th_norm)
 
     print(f"  Max Absolute Error (normalized): {err.max():.6e}")
+    assert err.max() < 5e-3, "propagated beam departs from the analytic Gaussian beam"
     print(f"  Mean Absolute Error (normalized): {err.mean():.6e}")
 
     fig, ax = plt.subplots(nrows=1, ncols=3, figsize=(14, 4), squeeze=False)
@@ -96,6 +96,7 @@ def test_gaussian_2D(propagation_func):
     err = np.abs(I_sim_norm - I_th_norm)
 
     print(f"  Max Absolute Error (normalized): {err.max():.6e}")
+    assert err.max() < 6e-3, "propagated beam departs from the analytic Gaussian beam"
     print(f"  Mean Absolute Error (normalized): {err.mean():.6e}")
 
     fig, ax = plt.subplots(nrows=2, ncols=3, figsize=(12, 6), squeeze=False)
@@ -166,6 +167,7 @@ def test_constant_1D(propagation_func):
     err = np.abs(wave.intensity() - I)
     rel_err = err / I
     print("Maximum Error:", np.max(err))
+    assert np.max(err) < 1e-9, "a plane wave must keep uniform intensity in free space"
     print("Average Relative Error:", np.mean(rel_err))
     ax[0, 2].plot(x, rel_err)
     ax[0, 2].set(title="Relative Error")
@@ -199,6 +201,7 @@ def test_zoom_1D():
 
     print(f"  Rx = {Rx}")
     print(f"  Max Absolute Error (normalized): {err.max():.6e}")
+    assert err.max() < 1e-4, "propagated beam departs from the analytic Gaussian beam"
     print(f"  Mean Absolute Error (normalized): {err.mean():.6e}")
 
     fig, ax = plt.subplots(nrows=1, ncols=3, figsize=(14, 4))
@@ -224,7 +227,7 @@ def test_zoom_1D():
     ax[2].tick_params(axis='y', labelsize=7)
 
     plt.savefig(os.path.join(savedir, "1D_Scaled_ASM_Gaussian"))
-    plt.show()
+    plt.close("all")
 
 def test_zoom_2D():
     print("Testing 2D Scaled ASM (zoom) on Gaussian Beam...")
@@ -252,6 +255,7 @@ def test_zoom_2D():
 
     print(f"  Rx = {Rx}, Ry = {Ry}")
     print(f"  Max Absolute Error (normalized): {err.max():.6e}")
+    assert err.max() < 1e-3, "propagated beam departs from the analytic Gaussian beam"
     print(f"  Mean Absolute Error (normalized): {err.mean():.6e}")
 
     Lx_out, Ly_out = Rx * Lx, Ry * Ly
@@ -296,7 +300,7 @@ def test_zoom_2D():
 
     fig.colorbar(im0, ax=ax, orientation='vertical', fraction=0.02, pad=0.04, label='Intensity')
     plt.savefig(os.path.join(savedir, "2D_Scaled_ASM_Gaussian"))
-    plt.show()
+    plt.close("all")
 
 if __name__ == "__main__":
     test_gaussian_1D(AngularSpectrum)

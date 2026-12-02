@@ -3,7 +3,7 @@ import xraylib as xrl
 import matplotlib.pyplot as plt
 from pathlib import Path
 
-from ..classes import *
+from kinoform_sim.optics import *
 
 script_dir = Path(__file__).resolve().parent
 savedir = (script_dir / "test_figs" / "error_test").resolve()
