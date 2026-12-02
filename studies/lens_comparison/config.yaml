@@ -1,0 +1,11 @@
+# Ideal parabolic lens, zone plate and kinoform of the baseline prescription.
+grid: {precision: single}
+
+lenses:
+  - {name: Parabolic, type: parabolic}
+  - {name: FZP, type: fzp}
+  - {name: Kinoform, type: kinoform}
+
+plot:
+  mark_fwhm: true
+  extend: false         # 2-D only: draw the focal intensity as a 3-D surface

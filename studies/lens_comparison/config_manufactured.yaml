@@ -1,0 +1,18 @@
+# An ideal kinoform next to one with fabrication errors.
+# Each error is a model name from kinoform_sim.optics.errors plus its keyword arguments;
+# errors are applied in the order listed.
+grid: {precision: single}
+
+lenses:
+  - {name: Ideal, type: kinoform}
+  - name: Manufactured
+    type: kinoform
+    display_zones: 5    # outer zones shown in the profile panel
+    errors:
+      - {model: kinoform_height_shrink, height: 0.9, proportion: true}
+      - {model: kinoform_sidewall_taper, err: 1.0e-8, proportion: 1.0}
+      - {model: cap_floor, h: 0.02, proportion: true}
+      - {model: random_etch, max_err: 5.0e-9, distribution: gaussian, seed: 42}
+
+plot:
+  mark_fwhm: true

@@ -1,0 +1,15 @@
+# Monochromatic beam against a flat spectrum of the design energy +/- spread_pct.
+grid: {precision: single}
+
+spectrum:
+  spread_pct: 1.0       # energy spread in each direction [%]
+  samples: 7            # number of energies; a warning says when this is too few
+
+# The lens is the baseline lens. Fabrication errors can be added here:
+# lens:
+#   errors:
+#     - {model: kinoform_sidewall_taper, err: 1.0e-8, proportion: 1.0}
+
+plot:
+  mark_fwhm: true
+  extend: false

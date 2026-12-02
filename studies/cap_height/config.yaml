@@ -1,0 +1,8 @@
+name: Cap Height
+error: cap_height
+sweep: {param: h, start: 1.0, stop: 0.9, num: 10}               # fraction of the design height
+error_kwargs: {proportion: true}
+
+plot:
+  xlabel: "Cap Height Proportion"
+  ylim_spread: 0.2

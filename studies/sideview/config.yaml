@@ -1,0 +1,8 @@
+# Intensity in the x-z plane as a Gaussian beam passes through a kinoform and focuses.
+beam: {w0: 5.0e-5}
+lens: {f: 1.0, R: 5.0e-5}
+grid: {N: 20000, Lz: 2.0}
+
+lens_z: 0.5             # lens position along the box [m]
+dz: 0.001               # step between recorded planes [m]
+show_axes: false        # false = bare image, as used for figures

@@ -2,6 +2,8 @@ notebook.ipynb
 test.ipynb
 test_figs/
 */results
+# study outputs
+studies/*/results/
 .*/
 # classes/__pycache__/
 .gitignore

@@ -1,0 +1,11 @@
+# Thickness profiles of the ideal lenses.
+grid: {N: 150000}
+
+# 1-D profiles: each entry overrides the baseline lens
+profiles:
+  - {name: Ideal_parabolic, type: parabolic, f: 3.0, R: 5.0e-5}
+  - {name: Ideal_FZP, type: fzp}
+  - {name: Ideal_kino, type: kinoform, f: 3.0, R: 5.0e-5}
+
+# 3-D surface next to its central cut, on a 2-D grid of N_2d x N_2d
+surface: {type: kinoform, f: 1.0, R: 5.0e-5, N_2d: 2000}

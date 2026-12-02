@@ -1,0 +1,19 @@
+# Shared baseline for every study. A study's config.yaml only states what differs.
+
+beam:
+  energy: 8000.0        # photon energy [eV]
+  w0: null              # Gaussian beam waist [m]; null = plane wave
+
+lens:
+  type: kinoform        # kinoform | fzp | parabolic
+  f: 0.1                # focal length [m]
+  R: 1.0e-4             # aperture radius [m]
+  material: Si
+  density: 2.329        # [g/cm^3]
+
+grid:
+  Lx: 3.0e-4            # transverse box width [m]
+  Lz: 10000             # box length [m]
+  N: 100000             # grid points per transverse axis
+  dim: 1                # 1 = slit geometry, 2 = full transverse plane
+  precision: double     # single | double

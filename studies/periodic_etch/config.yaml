@@ -1,0 +1,9 @@
+name: Periodic Etch
+error: periodic_etch
+sweep: {param: err, start: 0.0, stop: -2.0e-6, num: 12}         # etch depth [m], negative = material removed
+error_kwargs: {interval: 3}
+
+plot:
+  xlabel: 'Roughness $[\mu m]$'
+  x_scale_factor: -1.0e+6
+  ylim_spread: 0.2

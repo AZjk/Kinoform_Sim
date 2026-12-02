@@ -1,0 +1,8 @@
+name: Cap Floor
+error: cap_floor
+sweep: {param: h, start: 1.0e-3, stop: 0.1, num: 10}            # fraction of the design height
+error_kwargs: {proportion: true}
+
+plot:
+  xlabel: "Cap Floor Proportion"
+  ylim_spread: 0.2

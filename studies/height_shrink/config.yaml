@@ -1,0 +1,14 @@
+name: Manufacturing Height
+error: kinoform_height_shrink
+sweep: {param: height, start: 1.0, stop: 0.01, num: 50}         # fraction of the design height
+error_kwargs: {proportion: true}
+
+designs:
+  - {label: High-Resolution, f: 0.1, R: 1.0e-4}
+  - {label: Low-Resolution, f: 1.0, R: 5.0e-5}
+
+plot:
+  style: split
+  xlabel: "Height Proportion"
+  invert_x: true
+  sample_profile: true

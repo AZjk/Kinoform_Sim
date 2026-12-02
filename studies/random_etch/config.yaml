@@ -1,0 +1,14 @@
+name: Roughness
+error: random_etch
+sweep: {param: max_err, start: 1.0e-9, stop: 5.0e-7, num: 50}   # maximum etch depth [m]
+error_kwargs: {interval: 1, seed: 42, distribution: gaussian}
+
+designs:
+  - {label: High-Resolution, f: 0.1, R: 1.0e-4}
+  - {label: Low-Resolution, f: 1.0, R: 5.0e-5}
+
+plot:
+  style: split
+  xlabel: "Maximum Etch Depth [nm]"
+  x_scale_factor: 1.0e+9
+  sample_profile: true

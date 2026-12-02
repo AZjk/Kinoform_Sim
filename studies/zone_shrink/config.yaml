@@ -1,0 +1,14 @@
+name: Zone Shrink
+error: kinoform_zone_shrink
+sweep: {param: err, start: 0.0, stop: 1.0e-7, num: 50}          # shrink per zone [m]
+error_kwargs: {direction: out}
+
+designs:
+  - {label: High-Resolution, f: 0.1, R: 1.0e-4}
+  - {label: Low-Resolution, f: 1.0, R: 5.0e-5}
+
+plot:
+  style: split
+  xlabel: "Shrink [nm]"
+  x_scale_factor: 1.0e+9
+  sample_profile: true

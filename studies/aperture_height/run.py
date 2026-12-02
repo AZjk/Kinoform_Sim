@@ -1,16 +1,20 @@
-import numpy as np
-import matplotlib.pyplot as plt
-import matplotlib.colors as colors
-import os, functools
+"""Aperture height: width of the diffraction pattern behind a slit as the slit height changes.
+
+    python studies/aperture_height/run.py
+
+Saves the FWHM for every slit height and a snapshot of the last pattern.
+"""
 import time
 from pathlib import Path
 
-import time
+import matplotlib.pyplot as plt
+import numpy as np
 
-script_dir = Path(__file__).resolve().parent
-savedir = (script_dir / "../test_figs/").resolve()
+from kinoform_sim.config import grid_from_config, load_study, save_config, values_from_config
+from kinoform_sim.evaluation.metrics import FWHM
+from kinoform_sim.evaluation.runner import make_beam
+from kinoform_sim.optics import AngularSpectrum, SingleSlit
 
-from ..setup import *
 
 def save_snapshot(wave, filename, title=None):
     """
@@ -69,51 +73,37 @@ def save_snapshot(wave, filename, title=None):
     fig.savefig(filename)
     plt.close(fig)
 
+
 def main():
-    N=2048
-    Lx=Ly=1e-4
-    E = 8e3
-    n = 100
-    
-    aperture_width = 10e-6
-    z_aperture = 0.0
-    
-    dz = 100e-3 # needs to sweep
-    heights = np.array([50e-6])#np.linspace(0.1e-6, 50e-6, n)
-    print(heights)
+    config, outdir = load_study(Path(__file__).parent, description=__doc__.splitlines()[0])
+    grid = grid_from_config(config)
+    heights = values_from_config(config["heights"])
+    width, dz = float(config["slit_width"]), float(config["dz"])
     fwhm = np.zeros_like(heights)
-    
+
     start = time.time()
     for i, h in enumerate(heights):
-        simulation = build_simulation(N=N, Lx=Lx, Ly=Ly, Lz=10)
-        propagator = AngularSpectrum(simulation)
-        source = ConstantBeam(energy=E, simulation=simulation, z=0)
-            
-        aperture = SingleSlit(simulation, z=z_aperture, width=aperture_width, height=h)
-        
-        
-        # source.propagate(z_aperture, propagator)
-        aperture.transform(source)
-        source.propagate(dz, propagator)
+        simulation = grid.build()
+        source = make_beam(simulation, config["beam"]["energy"])
+        slit = SingleSlit(simulation, z=0.0, width=width, height=h)
+
+        slit.transform(source)
+        source.propagate(dz, AngularSpectrum(simulation))
         fwhm[i] = FWHM(source)
-        
-        if i == 0:
-            save_snapshot(source, savedir / "aperture_snapshot.png",
-                    title=f"Snapshot: h={heights[-1]:.3e} m, dz={dz} m")
-            
-        quit()
-        
         if i % 10 == 0: print(f"Finished testing h={h} m...")
-    end = time.time()
-    print(f"Simulation took {np.abs(end-start):.3f} s")
+    print(f"Simulation took {time.time()-start:.3f} s")
+
+    np.savez(outdir / "aperture.npz", heights=heights, fwhm=fwhm)
+    save_config(config, outdir / "config_used.yaml")
+    save_snapshot(source, outdir / "aperture_snapshot.png",
+                  title=f"Snapshot: h={heights[-1]:.3e} m, dz={dz} m")
+
+    fig, ax = plt.subplots()
+    ax.plot(heights * 1e6, fwhm)
+    ax.set(title="Aperture Height vs. FWHM", xlabel=r"Aperture Height $[\mu m]$", ylabel=r"FWHM $[m]$")
+    fig.savefig(outdir / "aperture.png")
+    plt.close(fig)
 
 
-    plt.figure()
-    plt.plot(heights, fwhm)
-    plt.title("Aperture Height vs. FWHM")
-    plt.xlabel(r"Aperture Height $[\mu m]$")
-    plt.ylabel(r"FWHM $[m]$")
-    plt.savefig(savedir / "aperture.png")
-    
 if __name__ == "__main__":
     main()

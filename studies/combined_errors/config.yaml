@@ -1,0 +1,12 @@
+# Several fabrication errors at once, on a kinoform and a zone plate.
+grid: {N: 200000}
+
+# aspect_ratio sets the manufactured zone height as a multiple of the outermost zone
+# width; ideal_aspect_ratio is only used in the figure title.
+lenses:
+  - {type: kinoform, aspect_ratio: 22, ideal_aspect_ratio: 25}
+  - {type: fzp, aspect_ratio: 50, ideal_aspect_ratio: 50}
+
+errors: fixed           # fixed = the same error on every zone; random = zone-to-zone scatter
+sigma_fraction: 0.1     # relative scatter of the per-zone values when errors: random
+seed: 42

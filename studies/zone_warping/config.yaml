@@ -1,0 +1,8 @@
+name: Zone Warping
+error: kinoform_zone_warping
+sweep: {param: beam_width, start: 1.0e-8, stop: 1.0e-6, num: 10, scale: log}   # writing beam width [m]
+
+plot:
+  xlabel: 'Beam Width $[nm]$'
+  x_scale_factor: 1.0e+9
+  xscale: log

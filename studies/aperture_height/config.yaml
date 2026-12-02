@@ -1,0 +1,6 @@
+# Diffraction from a rectangular slit as its height changes.
+grid: {Lx: 1.0e-4, Lz: 10, N: 2048, dim: 2}
+
+slit_width: 10.0e-6                       # [m]
+heights: {start: 1.0e-6, stop: 50.0e-6, num: 20}   # slit heights [m]
+dz: 0.1                                   # propagation distance behind the slit [m]

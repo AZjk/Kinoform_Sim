@@ -1,0 +1,14 @@
+name: Sidewall Taper
+error: kinoform_sidewall_taper
+sweep: {param: err, start: 0.0, stop: 1.0e-7, num: 50}          # taper width [m]
+error_kwargs: {proportion: 1.0}
+
+designs:
+  - {label: High-Resolution, f: 0.1, R: 1.0e-4}
+  - {label: Low-Resolution, f: 1.0, R: 5.0e-5}
+
+plot:
+  style: split
+  xlabel: "Taper [nm]"
+  x_scale_factor: 1.0e+9
+  sample_profile: true
