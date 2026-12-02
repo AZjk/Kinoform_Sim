@@ -1,0 +1,119 @@
+"""Save and load study results, so figures can be redrawn without re-running a simulation."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+
+__all__ = ["save_sweep", "load_sweep", "save_comparison", "load_comparison"]
+
+
+def _plain(value):
+    """Make numpy scalars and arrays JSON-serialisable."""
+    if isinstance(value, dict):
+        return {key: _plain(v) for key, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, np.generic):
+        return value.item()
+    return value
+
+
+def save_sweep(result, outdir, stem="sweep"):
+    """Write a :class:`~kinoform_sim.evaluation.sweep.SweepResult` as ``<stem>.json`` + ``<stem>.npz``.
+
+    The JSON file holds everything but the kept intensity profiles and is readable by
+    eye; the npz file holds the arrays.
+    """
+    outdir = Path(outdir)
+    outdir.mkdir(parents=True, exist_ok=True)
+
+    meta = {
+        "name": result.name, "error": result.error, "param": result.param,
+        "error_kwargs": result.error_kwargs, "metrics": result.metrics,
+        "err_values": result.err_values,
+        "series": [{"design": s.design, "energy": s.energy, "reference": s.reference, "values": s.values}
+                   for s in result.series],
+    }
+    with open(outdir / f"{stem}.json", "w") as file:
+        json.dump(_plain(meta), file, indent=1)
+
+    arrays = {"err_values": result.err_values}
+    for i, s in enumerate(result.series):
+        for metric, values in s.values.items():
+            arrays[f"series{i}/{metric}"] = values
+        if s.profiles is not None:
+            for key, values in s.profiles.items():
+                arrays[f"series{i}/profiles/{key}"] = np.asarray(values)
+    np.savez_compressed(outdir / f"{stem}.npz", **arrays)
+    print(f"Saved sweep data to {outdir / stem}.json/.npz")
+
+
+def load_sweep(outdir, stem="sweep"):
+    """Read back what :func:`save_sweep` wrote."""
+    from .sweep import SweepResult, SweepSeries
+
+    outdir = Path(outdir)
+    with open(outdir / f"{stem}.json") as file:
+        meta = json.load(file)
+    arrays = np.load(outdir / f"{stem}.npz")
+
+    series = []
+    for i, s in enumerate(meta["series"]):
+        prefix = f"series{i}/profiles/"
+        profiles = {key[len(prefix):]: arrays[key] for key in arrays.files if key.startswith(prefix)}
+        if profiles:
+            profiles["indices"] = profiles["indices"].tolist()
+        series.append(SweepSeries(design=s["design"], energy=s["energy"],
+                                  values={m: arrays[f"series{i}/{m}"] for m in meta["metrics"]},
+                                  reference=s["reference"], profiles=profiles or None))
+    return SweepResult(name=meta["name"], error=meta["error"], param=meta["param"],
+                       err_values=arrays["err_values"], metrics=meta["metrics"], series=series,
+                       error_kwargs=meta["error_kwargs"])
+
+
+def _central_cut(wave):
+    """Central line cut of the focal intensity and its coordinate [m]."""
+    I = np.asarray(wave.intensity())
+    if wave.dim == 1:
+        return np.asarray(wave.grid) * wave.Rx, I
+    X, _ = wave.grid
+    row = I.shape[0] // 2
+    return np.asarray(X[row, :]) * wave.Rx, I[row, :]
+
+
+def save_comparison(result, outdir, stem="comparison"):
+    """Write a :class:`~kinoform_sim.evaluation.comparison.ComparisonResult`.
+
+    ``<stem>.json`` holds the metrics of every case and the focal window;
+    ``<stem>.npz`` holds the central cut of each focal intensity as ``<name>/x`` and
+    ``<name>/I``.
+    """
+    outdir = Path(outdir)
+    outdir.mkdir(parents=True, exist_ok=True)
+
+    window = result.window
+    meta = {"metrics": result.metrics,
+            "window": {"Rx": window.Rx, "Ry": window.Ry, "Lx": window.Lx, "Ly": window.Ly,
+                       "reference": window.reference}}
+    with open(outdir / f"{stem}.json", "w") as file:
+        json.dump(_plain(meta), file, indent=1)
+
+    arrays = {}
+    for name, (wave, _, _) in result.entries.items():
+        arrays[f"{name}/x"], arrays[f"{name}/I"] = _central_cut(wave)
+    np.savez_compressed(outdir / f"{stem}.npz", **arrays)
+    print(f"Saved comparison data to {outdir / stem}.json/.npz")
+
+
+def load_comparison(outdir, stem="comparison"):
+    """Read back what :func:`save_comparison` wrote, as ``(meta, cuts)`` with ``cuts[name] = (x, I)``."""
+    outdir = Path(outdir)
+    with open(outdir / f"{stem}.json") as file:
+        meta = json.load(file)
+    arrays = np.load(outdir / f"{stem}.npz")
+    names = sorted({key.rsplit("/", 1)[0] for key in arrays.files})
+    return meta, {name: (arrays[f"{name}/x"], arrays[f"{name}/I"]) for name in names}

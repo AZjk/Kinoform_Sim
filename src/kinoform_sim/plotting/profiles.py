@@ -1,56 +1,11 @@
+"""Lens thickness-profile figures, with and without fabrication errors."""
 import numpy as np
 import matplotlib.pyplot as plt
-import matplotlib.colors as colors
-import argparse
-import time
-from pathlib import Path
 
-import xraylib as xrl
-from ..optics import *
+from ..optics import XrayParabolicLens
 
-script_dir = Path(__file__).resolve().parent
-savedir = (script_dir / "test_figs/").resolve()
+__all__ = ["visualize_error", "lens_error_profile", "plot_full_lens_profile"]
 
-def simulation_sideview(simulation: SimulationObject, z_max, dz):
-    source = simulation.objects["source"]
-    lens = simulation.objects["lens"]
-    propagator = AngularSpectrum(simulation=simulation)
-    Nz = int(z_max//dz)
-    print("Nz:", Nz)
-    print("Simulating ...")
-    
-    dim = simulation.dim
-    view = np.zeros((simulation.Nx, Nz), dtype=np.complex128)
-    
-    lens_reached = False
-    pending_dz = 0.0
-    for i in range(Nz):
-        source_z = np.round(source.z, 10) # nm accuracy
-        lens_z = lens.z
-        if i % 10 == 0: print(f"Source at z={source_z}", flush=True)
-        if not lens_reached and source_z + dz >= lens_z:
-            diff = lens_z - source_z
-            source.propagate(diff, propagator)
-            lens.transform(source)
-            lens_reached = True
-            pending_dz = dz - diff
-            print("Source has reached lens")
-        else:
-            step = pending_dz + dz if pending_dz > 0 else dz
-            source.propagate(step, propagator)
-            pending_dz = 0.0
-        
-        if dim == 1:
-            sl = source.field
-        else:
-            #y = 0 slice on meshgrid
-            X, _ = source.grid
-            cy = X.shape[0] // 2
-            sl = source.field[cy,:] 
-        view[:,i] = sl
-
-    print("Simulation Complete.")
-    return view
 
 def visualize_error(lens, errors, ax=None, show=False, labels={},
                     R_min=None, R_max=None, savepath=None):
@@ -127,11 +82,46 @@ def visualize_error(lens, errors, ax=None, show=False, labels={},
     ax.set_ylim((0, None)) #type: ignore
     if savepath is not None:
         fig.savefig(savepath)
-        print(f"Saved error-visualization figure to {savedir}.")
+        print(f"Saved error-visualization figure to {savepath}.")
 
     return ax
 
-def plot_full_lens_profile(lens):
+
+
+def lens_error_profile(design, grid, errors=None, ax=None, r_limit=False, title=None, show=False,
+                       savepath=None):
+    """Draw the profile of `design` on `grid` with `errors` applied over the ideal profile.
+
+    `errors` is a list of ``(error_model, kwargs)``. With `r_limit` only the outermost
+    four zones are shown. Returns the axes.
+    """
+    lens = design.build(grid.build())
+
+    labels = {
+        "xlabel": r"x [$\mu$m]",
+        "ylabel": r"thickness [$\mu$m]",
+        "x_scale_factor": 1e6,
+        "y_scale_factor": 1e6,
+        "title": title,
+    }
+
+    if isinstance(lens, XrayParabolicLens):
+        return visualize_error(lens, errors, ax=ax, labels=labels, show=show, savepath=savepath)
+
+    print("Outer zone width:", lens.zone_widths[-1])
+    print("Outer zone aspect ratio:", lens.height / lens.zone_widths[-1])
+
+    r_min = lens.zone_locations[-5] if r_limit else None
+    ax = visualize_error(lens, errors, ax=ax, R_min=r_min, labels=labels, show=show, savepath=savepath)
+
+    # the errors may have changed the outer zone
+    height, outer_width = lens.zone_heights[-1], lens.zone_widths[-1]
+    print("Outer zone width:", outer_width)
+    print("Outer zone aspect ratio:", height / outer_width)
+    return ax
+
+
+def plot_full_lens_profile(lens, savepath):
     print("Plotting full lens profile...")
 
     x_sf = 1e6          # m -> µm on lateral axes
@@ -168,60 +158,6 @@ def plot_full_lens_profile(lens):
     
     fig.suptitle(rf"{type(lens).__name__} profile (f={lens.f:.3g} m, R={lens.R*1e6:.3g} $\mu$m)",)
 
-    out = savedir / "lens_profile.png"
-    fig.savefig(out, dpi=150)
-    print(f"Saved lens profile to {out}")
-    
-
-if __name__ == "__main__":
-    savedir.mkdir(parents=True, exist_ok=True)
-
-    E, f, R = 8e3, 0.1, 1e-4
-    E, f, R = 8e3, 1.0, 5e-5
-    Lx, N = 3e-4, 100000
-    Lz = 2*f
-    n = xrl.Refractive_Index("Si", E / 1000, 2.329)
-
-    N_2d = 10000
-    sim = SimulationObject(Lx=Lx, Ly=Lx, Lz=Lz, Nx=N_2d, Ny=N_2d)
-    source = GaussianBeam(energy=E, simulation=sim, z=0, w0=R)
-    lens = Kinoform(wavelength=source.wavelength, f=f, R=R, n=n,
-                    simulation=sim, z=f/2)
-    
-    plot_full_lens_profile(lens)
-    
-    dz = 0.001
-    z_lim = f + lens.z
-    assert (z_lim <= Lz)
-    
-    t_start = time.time()
-    view = simulation_sideview(sim, z_max=Lz, dz=dz)
-    
-    I = np.abs(view)**2
-    t_end = time.time()
-    print(f"Time Taken: {t_end-t_start} s")
-
-    fig, ax = plt.subplots(figsize=(10, 5))
-    print(I.max())
-    norm = colors.LogNorm(vmin=1e-5, vmax=I.max())
-    im = ax.imshow(I, norm=norm,
-              extent=[0, Lz, -Lx*1e6 / 2, Lx*1e6 / 2], #type: ignore
-              aspect="auto", origin="lower", cmap="inferno")
-    
-    show = False
-    if show:
-        cbar = fig.colorbar(im, ax=ax, orientation='vertical', fraction=0.046, pad=0.08)
-        cbar.set_label("Intensity")
-        
-        ax.set(xlabel="z [m]", ylabel=r"x $[\mu m]$",
-               title=rf"Kinoform (E={E/1000} keV, f={f} m, R={R*1e6} $\mu m$) intensity")
-    else:
-        ax.set_xticks([])
-        ax.set_xticklabels([])
-        ax.set_yticks([])
-        ax.set_yticklabels([])
-        
-    out = savedir / "kinoform_sideview.png"
-    fig.savefig(out)
+    fig.savefig(savepath, dpi=150)
     plt.close(fig)
-    print(f"Saved side-view to {out}")
+    print(f"Saved lens profile to {savepath}")
