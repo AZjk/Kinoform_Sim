@@ -1,60 +1,164 @@
 # Kinoform_Sim
 
-A scalar wave-optics simulation framework for X-ray diffractive lenses, with a focus on kinoform and Fresnel zone plate (FZP) fabrication error modelling.
+A scalar wave-optics simulation framework for X-ray diffractive lenses, built to study how the focusing performance of a kinoform degrades under realistic conditions: fabrication errors (etch roughness, sidewall taper, zone shrink, height errors) and polychromatic beams.
 
 ---
 
 ## Overview
 
-Kinoform_Sim propagates coherent scalar wavefields through optical systems composed of sources, apertures, and thin lenses. It is designed for X-ray optics research, where diffractive focusing elements such as kinoforms and FZPs are used to achieve tight focal spots at high photon energies. The package supports both 1-D (slit geometry) and 2-D (full transverse plane) simulations and provides tools to study how realistic fabrication imperfections degrade focal performance.
+Kinoform_Sim propagates coherent scalar wavefields through optical systems composed of sources, apertures, and thin lenses. It supports both 1-D (slit geometry) and 2-D (full transverse plane) simulations.
+
+The repository has three layers, each depending only on the one before it:
+
+1. **`kinoform_sim.optics`** — the core. Builds optics from a design: grid, sources, apertures, lenses, fabrication error models, propagators.
+2. **`kinoform_sim.evaluation`** — runs a beam through a lens and measures the focus: metrics, a shared focusing runner, error sweeps, lens and beam comparisons, saving results.
+3. **`studies/`** — one folder per study. Each holds a small config file and a short script that imports the package.
 
 ---
 
 ## Project Structure
 
 ```
-kinoform_sim/
-├── optics/
-│   ├── classes/
-│   │   ├── classes.py          # Base classes: SimulationObject, Waveform, Aperture, ThinLens, Propagator
-│   │   ├── wave_classes.py     # GaussianBeam, ConstantBeam; analytic WaveFunctions
-│   │   ├── aperture_classes.py # SingleSlit, CircularAperture; analytic DiffractionPatterns
-│   │   └── lens_classes.py     # CircularLens, OpticalLens, XrayParabolicLens, FZP, Kinoform, LensErrors
-│   ├── metrics/
-│   │   ├── metrics.py          # FWHM, focal_efficiency, total_power, Strehl ratio
-│   │   ├── error_metrics.py    # Error sweep utilities
-│   │   └── lens_comparison.py  # Side-by-side lens metric collection and printing
-│   └── propagators.py          # AngularSpectrum, ScaledAngularSpectrum (FFT + NUFFT)
-├── simulation/
-│   ├── setup.py                # build_simulation(), run() orchestration helper
-│   ├── run.py                  # Interactive CLI for configuring and running simulations
-│   ├── results.py              # Pre-built result scripts: sweeps, profiles, focal plots
-│   └── plotting.py             # Visualisation helpers
+Kinoform_Sim/
+├── pyproject.toml
 ├── environment.yml
-└── notebook.ipynb
+├── src/kinoform_sim/
+│   ├── optics/
+│   │   ├── base.py             # SimulationObject, Waveform, Aperture, ThinLens, Propagator
+│   │   ├── sources.py          # GaussianBeam, ConstantBeam, PolychromaticWaveform
+│   │   ├── apertures.py        # SingleSlit, CircularAperture; analytic DiffractionPatterns
+│   │   ├── propagators.py      # AngularSpectrum, ScaledAngularSpectrum (FFT + NUFFT)
+│   │   ├── lenses/
+│   │   │   ├── base.py         # CircularLens, XrayLens, PhaseWrappedLens
+│   │   │   ├── refractive.py   # OpticalLens, XrayParabolicLens
+│   │   │   ├── fzp.py          # FZP
+│   │   │   ├── kinoform.py     # Kinoform
+│   │   │   └── design.py       # LensDesign: a prescription, independent of the grid
+│   │   └── errors/             # fabrication error models
+│   │       ├── height.py       # cap_height, cap_floor
+│   │       ├── roughness.py    # periodic_etch, random_etch, gaussian_etch
+│   │       ├── zones.py        # zone_shift, zone_removal, zone_quantization
+│   │       ├── fzp.py          # FZP_sidewall_taper
+│   │       └── kinoform.py     # kinoform_sidewall_taper, _zone_shrink, _height_shrink, _zone_warping
+│   ├── evaluation/
+│   │   ├── metrics.py          # FWHM, focal_efficiency, total_power, Strehl ratio
+│   │   ├── runner.py           # GridSpec, focus(), collect_metrics(), focal_window()
+│   │   ├── sweep.py            # sweep_error(): one error magnitude against the metrics
+│   │   ├── comparison.py       # compare_lenses(), compare_beams()
+│   │   ├── io.py               # save / load sweep and comparison results
+│   │   └── system.py           # multi-object propagation, x-z side view
+│   ├── plotting/               # sweeps.py, comparison.py, profiles.py
+│   ├── config.py               # YAML study configs layered on a baseline
+│   ├── interactive.py          # prompt-driven writer of a baseline config
+│   └── multilayer/             # multilayer reflectivity (early stub)
+├── studies/                    # one folder per study; see studies/README.md
+│   ├── baseline.yaml
+│   ├── random_etch/  sidewall_taper/  zone_shrink/  height_shrink/  ...
+│   ├── lens_comparison/  polychromatic/  combined_errors/
+│   └── ...
+└── tests/                      # pytest: checks against analytic results
+```
+
+---
+
+## Installation
+
+```bash
+conda env create -f environment.yml
+conda activate xray
+pip install -e .
+```
+
+`pip install -e .` makes `kinoform_sim` importable from anywhere, so the studies and tests work without path tricks, and edits to the source take effect immediately.
+
+---
+
+## Running a study
+
+```bash
+python studies/sidewall_taper/run.py              # the sweep described in its config.yaml
+python studies/sidewall_taper/run.py -N 20000     # quick look on a coarser grid
+python studies/lens_comparison/run.py --dim 2 -N 2048
+python studies/polychromatic/run.py --spread 0.5 --samples 15
+```
+
+Every study reads `studies/baseline.yaml` (beam, lens, grid) and its own `config.yaml`, which only states what differs. Results go to `results/` inside the study folder: the numbers first (`.json` / `.npz`), then the figures, plus `config_used.yaml` recording exactly what was run. See [`studies/README.md`](studies/README.md) for the list of studies and the config format.
+
+---
+
+## Using the core directly
+
+### A lens design, built on a grid
+
+```python
+from kinoform_sim.optics import LensDesign, AngularSpectrum, random_etch, kinoform_sidewall_taper
+from kinoform_sim.evaluation.runner import GridSpec, focus, collect_metrics
+
+design = LensDesign("kinoform", f=0.1, R=1e-4, energy=8e3)     # Si by default
+grid   = GridSpec(Lx=3e-4, Lz=10000, N=150_000)                # dim=2 for the full plane
+
+sim  = grid.build()
+lens = design.build(sim, errors=[
+    (kinoform_sidewall_taper, {"err": 1e-8, "proportion": 1.0}),
+    (random_etch, {"max_err": 5e-9, "distribution": "gaussian", "seed": 42}),
+])
+
+wave, P_in = focus(lens, AngularSpectrum(sim), design.energy)
+print(collect_metrics(P_in, wave, lens, "Kinoform"))
+wave.view()
+```
+
+### An error sweep
+
+```python
+import numpy as np
+from kinoform_sim.evaluation.sweep import sweep_error
+from kinoform_sim.evaluation.io import save_sweep
+from kinoform_sim.plotting.sweeps import plot_sweep_row
+
+result = sweep_error(design, grid, kinoform_sidewall_taper, "err", np.linspace(0, 1e-7, 50),
+                     error_kwargs={"proportion": 1.0})
+save_sweep(result, "results")
+plot_sweep_row(result, "results/taper.png", {"xlabel": "Taper [nm]", "x_scale_factor": 1e9})
+```
+
+### The underlying classes
+
+`LensDesign` and `focus` are conveniences; the classes can be used directly.
+
+```python
+import xraylib as xrl
+from kinoform_sim.optics import SimulationObject, AngularSpectrum, GaussianBeam, Kinoform, LensErrors
+
+E, f, R = 8e3, 0.1, 1e-4
+n = xrl.Refractive_Index("Si", E / 1000, 2.329)
+
+sim = SimulationObject(Lx=3e-4, Nx=150_000, Lz=0.2)
+propagator = AngularSpectrum(sim)
+source = GaussianBeam(energy=E, simulation=sim, z=0, w0=R)
+lens = Kinoform(wavelength=source.wavelength, f=f, R=R, n=n, simulation=sim, z=0)
+lens.add_error(LensErrors.kinoform_height_shrink, height=0.9, proportion=True)
+
+source.filter(lens)
+lens.transform(source)
+source.propagate(f, propagator)
 ```
 
 ---
 
 ## Key Components
 
-### Simulation Domain — `SimulationObject`
+### Simulation domain — `SimulationObject`
 
-The central bookkeeping object. It holds the physical box dimensions (`Lx`, `Ly`, `Lz`), the grid resolution (`Nx`, `Ny`), the refractive index of the medium, and references to all placed optical objects (source, lenses, apertures) and the propagator.
+Holds the physical box dimensions (`Lx`, `Ly`, `Lz`), the grid resolution (`Nx`, `Ny`), the precision, and the refractive index of the medium. `GridSpec.build()` creates one.
 
-```python
-from kinoform_sim.optics import SimulationObject
-
-sim = SimulationObject(Lx=3e-4, Nx=100_000, Lz=0.2)          # 1-D
-sim = SimulationObject(Lx=3e-4, Nx=1024, Lz=0.2, Ly=3e-4, Ny=1024)  # 2-D
-```
-
-### Wave Sources
+### Wave sources
 
 | Class | Description |
 |---|---|
 | `GaussianBeam` | TEM₀₀ Gaussian beam parameterised by waist `w0` and photon energy |
 | `ConstantBeam` | Uniform plane wave with a plane-wave phase factor `exp(ikz)` |
+| `PolychromaticWaveform` | Incoherent spectrum of either beam, propagated one energy at a time |
 
 Energy is supplied in eV; wavelength is derived automatically via `hc/E`.
 
@@ -64,8 +168,6 @@ Energy is supplied in eV; wavelength is derived automatically via `hc/E`.
 |---|---|
 | `AngularSpectrum` | Standard FFT-based angular spectrum method with evanescent filtering and Matsushima–Shimobaba bandwidth limiting |
 | `ScaledAngularSpectrum` | Scaled angular spectrum via a type-2 NUFFT (finufft) for zoom-in propagation with magnification factors `Rx`, `Ry ≤ 1` |
-
-Both propagators operate in 1-D or 2-D depending on the simulation dimension.
 
 ### Apertures
 
@@ -80,24 +182,20 @@ The `DiffractionPatterns` class provides closed-form Fraunhofer patterns (single
 
 All lenses inherit from `ThinLens` (a phase-screen model) and use `xraylib` to look up the complex refractive index `n` for a given material and energy.
 
-| Class | Description |
-|---|---|
-| `OpticalLens` | Biconvex/biconcave optical lens with lensmaker's equation and parabolic thickness |
-| `XrayParabolicLens` | X-ray parabolic refractive lens (CRL element); thickness from `(sqrt(r² + f²) − f) / δ` |
-| `FZP` | Binary Fresnel zone plate; alternating opaque/transparent zones, configurable diffraction order `p` |
-| `Kinoform` | Blazed diffractive lens; continuous sawtooth phase profile wrapped at `2π`; full or partial zone support |
+| Class | `LensDesign` name | Description |
+|---|---|---|
+| `OpticalLens` | — | Biconvex/biconcave optical lens with lensmaker's equation and parabolic thickness |
+| `XrayParabolicLens` | `parabolic` | X-ray parabolic refractive lens; thickness from `(sqrt(r² + f²) − f) / δ` |
+| `FZP` | `fzp` | Binary Fresnel zone plate; alternating opaque/transparent zones, configurable diffraction order `p` |
+| `Kinoform` | `kinoform` | Blazed diffractive lens; continuous sawtooth phase profile wrapped at `2π` |
 
-FZP and Kinoform both expose:
-- `zone_locations`, `zone_left`, `zone_right`, `zone_widths`, `zone_heights`
-- `mth_zone(m)` — radius of the m-th zone boundary
-- `reshape(zone_left, zone_right)` — update zone boundaries after error application
-- `copy(dim)` — clone into a different simulation dimension
+FZP and Kinoform both expose `zone_locations`, `zone_left`, `zone_right`, `zone_widths`, `zone_heights`, `mth_zone(m)`, `reshape(zone_left, zone_right)` and `copy(dim)`.
 
-### Fabrication Error Models — `LensErrors`
+### Fabrication error models — `kinoform_sim.optics.errors`
 
-`LensErrors` provides a library of static methods that model common X-ray lens fabrication defects. Each method is compatible with `ThinLens.add_error()` and returns `(updated_profile, error_array)`.
+Each model takes a lens and returns `(updated_profile, error_array)`, the form `ThinLens.add_error()` expects. They are available as plain functions, through the `LensErrors` namespace, and by name through `ERROR_MODELS` / `get_error(name)` (which is how study configs select them).
 
-| Method | Physical error modelled |
+| Model | Physical error modelled |
 |---|---|
 | `cap_height` | Incomplete etch — zones fail to reach full design height |
 | `cap_floor` | Residual floor — etched valleys retain a non-zero base thickness |
@@ -106,14 +204,14 @@ FZP and Kinoform both expose:
 | `gaussian_etch` | Spatially Gaussian-weighted random roughness (centre-heavy or edge-heavy) |
 | `zone_shift` | Lateral zone wall misplacement — each zone boundary displaced by a per-zone offset |
 | `zone_removal` | Partial zone under/over-etch — a radial strip at the inner or outer zone edge is zeroed |
-| `FZP_sidewall_taper` | Linear sidewall taper on FZP transparent zones |
 | `zone_quantization` | Replace zone profile with a piecewise-linear anchor interpolation |
+| `FZP_sidewall_taper` | Linear sidewall taper on FZP transparent zones |
 | `kinoform_sidewall_taper` | Quadratic taper on the rising edge of each kinoform zone |
 | `kinoform_zone_shrink` | Radial zone shrink without taper |
 | `kinoform_height_shrink` | Per-zone peak height reduction with preserved curvature shape |
 | `kinoform_zone_warping` | Resolution-limited zone collapse toward FZP rectangles for thin outer zones |
 
-### Metrics
+### Metrics — `kinoform_sim.evaluation.metrics`
 
 | Function | Description |
 |---|---|
@@ -122,73 +220,18 @@ FZP and Kinoform both expose:
 | `focal_power` | Integrated intensity within a specified radius of the peak |
 | `focal_efficiency` | Ratio of focal power to incident power |
 | `strehl_ratio` | Peak intensity ratio of aberrated to ideal lens |
-| `max_intensity` | Peak intensity |
+| `max_intensity`, `mean_intensity` | Peak and mean intensity |
 
 ---
 
-## Installation
-
-Create the conda environment from the provided file:
+## Tests
 
 ```bash
-conda env create -f environment.yml
-conda activate xray
+pytest                  # everything, about two minutes
+pytest -m "not slow"    # skip the long 2-D case
 ```
 
-Additional dependencies used at runtime (not in `environment.yml`):
-
-```bash
-pip install pyfftw finufft numba xraylib
-```
-
----
-
-## Usage
-
-### Basic simulation
-
-```python
-import xraylib as xrl
-from kinoform_sim.optics import (
-    SimulationObject, AngularSpectrum,
-    GaussianBeam, Kinoform, LensErrors
-)
-
-E, f, R = 8e3, 0.1, 1e-4          # 8 keV, f = 10 cm, R = 100 µm
-Lx, N, Lz = 3e-4, 150_000, 0.2
-
-n = xrl.Refractive_Index("Si", E / 1000, 2.329)
-
-sim = SimulationObject(Lx=Lx, Nx=N, Lz=Lz)
-propagator = AngularSpectrum(sim)
-
-source = GaussianBeam(energy=E, simulation=sim, z=0, w0=R)
-lens   = Kinoform(wavelength=source.wavelength, f=f, R=R,
-                  n=n, simulation=sim, z=0)
-
-lens.init_transmittance(source)
-source.filter(lens)
-lens.transform(source)
-source.propagate(f, propagator)
-
-source.view()
-```
-
-### Applying fabrication errors
-
-```python
-lens.add_error(LensErrors.kinoform_height_shrink, height=0.9, proportion=True)
-lens.add_error(LensErrors.kinoform_sidewall_taper, err=1e-8, proportion=1.0)
-lens.add_error(LensErrors.random_etch, max_err=5e-9, distribution="gaussian", seed=42)
-```
-
-### Interactive CLI
-
-```bash
-python -m kinoform_sim.simulation.run -N 1024 -Lx 3e-4 -Lz 0.2
-```
-
-Pre-saved parameter sets can be loaded with `--params saved_params.json`.
+The tests compare the simulation with analytic results (Fraunhofer and Airy patterns, Gaussian beam propagation, power conservation, FWHM), check every error model, and verify that each study config is valid. Several also save figures for inspection under `tests/test_figs/`.
 
 ---
 
@@ -203,3 +246,5 @@ Pre-saved parameter sets can be loaded with `--params saved_params.json`.
 | `pyfftw` | Fast FFT with plan caching |
 | `finufft` | Non-uniform FFT for scaled propagation |
 | `numba` | JIT compilation for performance-critical loops |
+| `pyyaml` | Study configuration files |
+| `pytest` | Tests |
