@@ -2,7 +2,7 @@ import numpy as np
 import scipy.constants as const
 from types import SimpleNamespace
 
-from .classes import Waveform, SimulationObject
+from .base import Waveform, SimulationObject
 
 class WaveFunctions():
     """Static analytic waveform functions for common beam profiles.

@@ -1,17 +1,17 @@
 name: xray
 channels:
-  - defaults
+  - conda-forge
 dependencies:
   - python=3.12
   - numpy
   - scipy
-  - conda-forge::xraylib
   - matplotlib
+  - xraylib
+  - numba
+  - pyfftw
+  - finufft
+  - pyyaml
+  - pytest
   - ipython
   - ipykernel
-  - scipy
-  - numba
   - pip
-  - pip:
-    - finufft
-    - pyfftw

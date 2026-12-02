@@ -2,7 +2,7 @@ import numpy as np
 import scipy.constants as const
 import scipy.special as special
 
-from .classes import Aperture, SimulationObject
+from .base import Aperture, SimulationObject
 
 class DiffractionPatterns():
     """Analytical Fraunhofer diffraction patterns for common aperture geometries.

@@ -8,7 +8,7 @@ import finufft as nufft
 from numba import njit
 
 pyfftw.interfaces.cache.enable()   # plan cache persists across calls
-from .classes import SimulationObject, Waveform, Propagator
+from .base import SimulationObject, Waveform, Propagator
 
 class AngularSpectrum(Propagator):
     def __init__(self, simulation):
