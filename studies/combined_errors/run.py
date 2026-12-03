@@ -6,6 +6,10 @@
 Each lens gets its manufactured profile drawn over the ideal one, and the focal
 intensities are overlaid. Unlike the sweeps, the error stack here is built in Python
 (`fixed_errors`, `random_errors`), because the per-zone values depend on the lens.
+
+With `seeds: n` in the config every lens is manufactured n times with different random
+numbers, and the mean and spread of each metric are reported. The figures show the
+first of them.
 """
 from pathlib import Path
 
@@ -65,8 +69,14 @@ def main():
     config, outdir = load_study(Path(__file__).parent, description=__doc__.splitlines()[0])
     grid = grid_from_config(config)
     seed = config.get("seed", 42)
+    seeds = [seed + k for k in range(int(config.get("seeds") or 1))]
 
-    metrics_list, focal_waves = [], []
+    def error_stack(ideal, height, seed):
+        if config.get("errors", "fixed") == "random":
+            return random_errors(ideal, height, seed, config.get("sigma_fraction", 0.1))
+        return fixed_errors(ideal, height, seed)
+
+    metrics_list, focal_waves, per_seed = [], [], {}
     for entry in config["lenses"]:
         design = design_from_config(config, {"type": entry["type"]})
         label = f"Manufactured {design.name}"
@@ -74,34 +84,48 @@ def main():
         # the error stack is sized from the ideal lens: zone count and outermost zone width
         ideal = design.build(grid.build())
         height = entry["aspect_ratio"] * ideal.zone_widths[-1]
-        if config.get("errors", "fixed") == "random":
-            errors = random_errors(ideal, height, seed, config.get("sigma_fraction", 0.1))
-        else:
-            errors = fixed_errors(ideal, height, seed)
 
         fig, ax = plt.subplots(figsize=(6, 4))
-        lens_error_profile(design, grid, errors, ax=ax, r_limit=True, show=True,
+        lens_error_profile(design, grid, error_stack(ideal, height, seeds[0]), ax=ax, r_limit=True, show=True,
                            title=f"Manufactured {design.name} Profile (Aspect Ratio ~{entry['ideal_aspect_ratio']}:1)",
                            savepath=outdir / f"{design.name}_manufactured_profile.png")
         plt.close(fig)
 
-        simulation = grid.build()
-        lens = design.build(simulation, errors=errors)
-        h, outer_width = lens.zone_heights[-1], lens.zone_widths[-1]
-        print(f"[{design.name}] Outer zone height: {h}")
-        print(f"[{design.name}] Outer zone width: {outer_width}")
-        print(f"[{design.name}] Outer zone aspect ratio: {h/outer_width}")
+        per_seed[label] = []
+        for k, s in enumerate(seeds):
+            simulation = grid.build()
+            lens = design.build(simulation, errors=error_stack(ideal, height, s))
+            wave, P_in = focus(lens, AngularSpectrum(simulation), design.energy, w0=config["beam"].get("w0"))
+            metrics = collect_metrics(P_in, wave, lens, label)
+            per_seed[label].append({"seed": s, **metrics})
 
-        wave, P_in = focus(lens, AngularSpectrum(simulation), design.energy, w0=config["beam"].get("w0"))
-        metrics_list.append(collect_metrics(P_in, wave, lens, label))
-        focal_waves.append((label, wave))
+            if k == 0:  # the first lens is the one shown in the table and the figures
+                h, outer_width = lens.zone_heights[-1], lens.zone_widths[-1]
+                print(f"[{design.name}] Outer zone height: {h}")
+                print(f"[{design.name}] Outer zone width: {outer_width}")
+                print(f"[{design.name}] Outer zone aspect ratio: {h/outer_width}")
+                metrics_list.append(metrics)
+                focal_waves.append((label, wave))
 
     print_comparison(metrics_list)
+
+    statistics = {}
+    if len(seeds) > 1:
+        print(f"\nOver {len(seeds)} seeds (mean +/- std, [min, max]):")
+        for label, runs in per_seed.items():
+            statistics[label] = {}
+            for key in ("fwhm", "I_max", "eff"):
+                values = np.array([run[key] for run in runs], dtype=float)
+                statistics[label][key] = {"mean": np.nanmean(values), "std": np.nanstd(values),
+                                          "min": np.nanmin(values), "max": np.nanmax(values)}
+                st = statistics[label][key]
+                print(f"  {label:<24}{key:<7}{st['mean']:.4e} +/- {st['std']:.2e}   [{st['min']:.4e}, {st['max']:.4e}]")
 
     # save the numbers, then draw the overlaid focal cuts
     import json
     with open(outdir / "metrics.json", "w") as file:
-        json.dump(_plain(metrics_list), file, indent=1)
+        json.dump(_plain({"first_seed": metrics_list, "per_seed": per_seed, "statistics": statistics}),
+                  file, indent=1)
     np.savez_compressed(outdir / "focal_cuts.npz",
                         **{f"{label}/{key}": value for label, wave in focal_waves
                            for key, value in (("x", np.asarray(wave.grid)), ("I", np.asarray(wave.intensity())))})

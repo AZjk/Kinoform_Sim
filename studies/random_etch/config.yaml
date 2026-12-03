@@ -1,7 +1,8 @@
 name: Roughness
 error: random_etch
 sweep: {param: max_err, start: 1.0e-9, stop: 5.0e-7, num: 50}   # maximum etch depth [m]
-error_kwargs: {interval: 1, seed: 42, distribution: gaussian}
+error_kwargs: {interval: 1, distribution: gaussian}
+seeds: 20               # repeat every point with 20 random surfaces; plots show mean +/- std
 
 designs:
   - {label: High-Resolution, f: 0.1, R: 1.0e-4}

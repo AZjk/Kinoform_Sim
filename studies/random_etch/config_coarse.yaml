@@ -2,7 +2,8 @@
 name: Random Etch
 error: random_etch
 sweep: {param: max_err, start: 0.0, stop: 2.0e-6, num: 12}      # maximum roughness [m]
-error_kwargs: {interval: 3, seed: 42}
+error_kwargs: {interval: 3}
+seeds: 20
 
 plot:
   xlabel: 'Maximum Roughness $[\mu m]$'

@@ -16,9 +16,11 @@ def _plain(value):
     if isinstance(value, (list, tuple)):
         return [_plain(v) for v in value]
     if isinstance(value, np.ndarray):
-        return value.tolist()
+        return _plain(value.tolist())
     if isinstance(value, np.generic):
-        return value.item()
+        value = value.item()
+    if isinstance(value, float) and value != value:
+        return None  # nan
     return value
 
 
@@ -34,8 +36,9 @@ def save_sweep(result, outdir, stem="sweep"):
     meta = {
         "name": result.name, "error": result.error, "param": result.param,
         "error_kwargs": result.error_kwargs, "metrics": result.metrics,
-        "err_values": result.err_values,
-        "series": [{"design": s.design, "energy": s.energy, "reference": s.reference, "values": s.values}
+        "err_values": result.err_values, "seeds": result.seeds,
+        "series": [{"design": s.design, "energy": s.energy, "reference": s.reference, "values": s.values,
+                    "spread": s.spread}
                    for s in result.series],
     }
     with open(outdir / f"{stem}.json", "w") as file:
@@ -45,6 +48,8 @@ def save_sweep(result, outdir, stem="sweep"):
     for i, s in enumerate(result.series):
         for metric, values in s.values.items():
             arrays[f"series{i}/{metric}"] = values
+        for metric, values in (s.samples or {}).items():
+            arrays[f"series{i}/samples/{metric}"] = values
         if s.profiles is not None:
             for key, values in s.profiles.items():
                 arrays[f"series{i}/profiles/{key}"] = np.asarray(values)
@@ -67,12 +72,16 @@ def load_sweep(outdir, stem="sweep"):
         profiles = {key[len(prefix):]: arrays[key] for key in arrays.files if key.startswith(prefix)}
         if profiles:
             profiles["indices"] = profiles["indices"].tolist()
+        seeded = f"series{i}/samples/{meta['metrics'][0]}" in arrays.files
+        samples = {m: arrays[f"series{i}/samples/{m}"] for m in meta["metrics"]} if seeded else None
+        spread = {m: np.array(v, dtype=float) for m, v in s["spread"].items()} if s.get("spread") else None
         series.append(SweepSeries(design=s["design"], energy=s["energy"],
                                   values={m: arrays[f"series{i}/{m}"] for m in meta["metrics"]},
-                                  reference=s["reference"], profiles=profiles or None))
+                                  reference={m: np.nan if v is None else v for m, v in s["reference"].items()},
+                                  profiles=profiles or None, spread=spread, samples=samples))
     return SweepResult(name=meta["name"], error=meta["error"], param=meta["param"],
                        err_values=arrays["err_values"], metrics=meta["metrics"], series=series,
-                       error_kwargs=meta["error_kwargs"])
+                       error_kwargs=meta["error_kwargs"], seeds=meta.get("seeds"))
 
 
 def _central_cut(wave):

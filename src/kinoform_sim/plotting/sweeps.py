@@ -24,8 +24,14 @@ METRIC_AXES = {
 DESIGN_COLORS = ["tab:blue", "tab:orange", "tab:green", "tab:red", "tab:purple"]
 
 
+def _draw_band(ax, x, center, spread, scale, color, alpha):
+    """Shade center +/- spread (one standard deviation over seeds)."""
+    center, spread = np.asarray(center) * scale, np.asarray(spread) * abs(scale)
+    ax.fill_between(x, center - spread, center + spread, color=color or "gray", alpha=0.2 * alpha, lw=0)
+
+
 def _draw_sweep_row(ax_row, err, vals, labels, row_title=None,
-                    refs=None, metrics=None):
+                    refs=None, metrics=None, spreads=None):
     '''Draw one sweep (all metrics) into the provided row of axes.
 
     Axis-limit controls (all optional, keyed in `labels`):
@@ -67,6 +73,8 @@ def _draw_sweep_row(ax_row, err, vals, labels, row_title=None,
                            color=color[i], marker=marker[i], label=label[i],
                            linestyle=linestyle[i], alpha=alpha[i],
                            linewidth=linewidth[i], zorder=zorder[i])
+            if spreads is not None and spreads[i] is not None:
+                _draw_band(ax_row[j], err_plot, metric, spreads[i][j], y_scale_factor[j], color[i], alpha[i])
             ax_row[j].set(xlabel=xlabel[j], ylabel=ylabel[j],
                           xscale=xscale[j], yscale=yscale[j])
 
@@ -111,14 +119,14 @@ def _draw_sweep_row(ax_row, err, vals, labels, row_title=None,
         ax_row[0].set_ylabel(f"{row_title}\n{ax_row[0].get_ylabel()}")
 
 
-def plot_sweep(err, vals, labels, savepath, refs=None, metrics=None):
+def plot_sweep(err, vals, labels, savepath, refs=None, metrics=None, spreads=None):
     if not isinstance(vals, list): vals = [vals]
     assert isinstance(vals, list)
     n_metrics = len(vals[0])
 
     fig, ax = plt.subplots(1, n_metrics, figsize=(4.5*n_metrics, 4), constrained_layout=True, squeeze=False)
     fig.suptitle(labels.get("title", ""))
-    _draw_sweep_row(ax[0], err, vals, labels, refs=refs, metrics=metrics)
+    _draw_sweep_row(ax[0], err, vals, labels, refs=refs, metrics=metrics, spreads=spreads)
 
     fig.savefig(savepath)
     plt.close(fig)
@@ -126,7 +134,7 @@ def plot_sweep(err, vals, labels, savepath, refs=None, metrics=None):
 
 
 def _draw_sweep_column(ax_col, err, vals, labels, col_title=None,
-                       refs=None, metrics=None):
+                       refs=None, metrics=None, spreads=None):
     '''Draw one sweep (all metrics) into the provided column of axes.
 
     Vertical transpose of `_draw_sweep_row`: metric j is drawn into ax_col[j].
@@ -161,6 +169,8 @@ def _draw_sweep_column(ax_col, err, vals, labels, col_title=None,
                            color=color[i], marker=marker[i], label=label[i],
                            linestyle=linestyle[i], alpha=alpha[i],
                            linewidth=linewidth[i], zorder=zorder[i])
+            if spreads is not None and spreads[i] is not None:
+                _draw_band(ax_col[j], err_plot, metric, spreads[i][j], y_scale_factor[j], color[i], alpha[i])
             ax_col[j].set(xlabel=xlabel[j], ylabel=ylabel[j],
                           xscale=xscale[j], yscale=yscale[j])
 
@@ -183,7 +193,8 @@ def plot_sweeps_combined(sweeps, savepath, suptitle=""):
     and y-axis is shared across each row (same metric).
 
     `sweeps` is a list of dicts with keys: name, err, vals, labels, and optionally
-    refs (list of {metric: value} per series) and metrics (metric-name tuple).
+    refs (list of {metric: value} per series), metrics (metric-name tuple) and
+    spreads (same layout as vals; drawn as a +/- 1 standard deviation band).
     '''
     if not sweeps:
         print("No sweeps to combine; skipping combined figure.")
@@ -201,7 +212,7 @@ def plot_sweeps_combined(sweeps, savepath, suptitle=""):
     for c, sw in enumerate(sweeps):
         _draw_sweep_column(ax[:, c], sw["err"], sw["vals"], sw["labels"],
                            col_title=sw["name"],
-                           refs=sw.get("refs"), metrics=sw.get("metrics"))
+                           refs=sw.get("refs"), metrics=sw.get("metrics"), spreads=sw.get("spreads"))
 
     fig.savefig(savepath)
     plt.close(fig)
@@ -283,18 +294,32 @@ def _vals_refs(result):
     return vals, refs
 
 
+def _spreads(result):
+    """Standard deviation over seeds per series and metric, or None for an unseeded sweep."""
+    if not any(s.spread for s in result.series):
+        return None
+    return [[s.spread[m] for m in result.metrics] if s.spread else None for s in result.series]
+
+
+def _seed_note(result):
+    return f" (mean and std of {len(result.seeds)} seeds)" if result.seeds else ""
+
+
 def plot_sweep_row(result, savepath, plot=None):
     """One panel per metric, one curve per (design, energy) series."""
     vals, refs = _vals_refs(result)
-    plot_sweep(result.err_values, vals, sweep_labels(result, plot), savepath,
-               refs=refs, metrics=result.metrics)
+    labels = sweep_labels(result, plot)
+    labels["title"] = labels["title"] + _seed_note(result)
+    plot_sweep(result.err_values, vals, labels, savepath,
+               refs=refs, metrics=result.metrics, spreads=_spreads(result))
 
 
 def combined_entry(result, plot=None):
     """Entry for `plot_sweeps_combined`, which draws several sweeps as columns of one figure."""
     vals, refs = _vals_refs(result)
     return {"name": result.name, "err": result.err_values, "vals": vals,
-            "labels": sweep_labels(result, plot), "refs": refs, "metrics": result.metrics}
+            "labels": sweep_labels(result, plot), "refs": refs, "metrics": result.metrics,
+            "spreads": _spreads(result)}
 
 
 def plot_sweep_split(result, savepath, plot=None):
@@ -324,6 +349,9 @@ def plot_sweep_split(result, savepath, plot=None):
 
         ax_eff.plot(err_plot, s.values["focal_efficiency"], color=color, label=s.design,
                     linewidth=1.8, zorder=2)
+        if s.spread:
+            _draw_band(ax_eff, err_plot, s.values["focal_efficiency"], s.spread["focal_efficiency"], 1.0, color, 1.0)
+            _draw_band(ax_f, err_plot, s.values["FWHM"], s.spread["FWHM"], 1e9, color, 1.0)
         if np.isfinite(ref_eff):
             ax_eff.axhline(ref_eff, color=color, lw=0.9, ls="--", alpha=0.5)
 
@@ -345,7 +373,8 @@ def plot_sweep_split(result, savepath, plot=None):
     fwhm_axes[-1].set(xlabel=xlabel)
 
     design_names = " vs ".join(s.design for s in series)
-    fig.suptitle(rf"{result.name}: {design_names} (E={series[0].energy/1000} keV)")
+    fig.suptitle(rf"{result.name}: {design_names} (E={series[0].energy/1000} keV)" + _seed_note(result),
+                 fontsize=9 if result.seeds else None)
     fig.savefig(savepath)
     plt.close(fig)
     print(f"Saved error metrics plot to {savepath}")
@@ -441,7 +470,10 @@ def plot_sweep_figures(result, config, designs, grid, outdir):
 
     if plot.get("sample_profile", False):
         mid = float(result.err_values[len(result.err_values) // 2])
-        errors = [(get_error(result.error), {result.param: mid, **result.error_kwargs})]
+        kwargs = {result.param: mid, **result.error_kwargs}
+        if result.seeds:
+            kwargs["seed"] = result.seeds[0]
+        errors = [(get_error(result.error), kwargs)]
         fig, ax = plt.subplots(figsize=(5, 2.5))
         lens_error_profile(designs[0], grid, errors, ax=ax, title=f"Sample Profile: {result.name}",
                            show=True, savepath=outdir / f"{stem}_profile.png")

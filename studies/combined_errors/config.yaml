@@ -9,4 +9,5 @@ lenses:
 
 errors: fixed           # fixed = the same error on every zone; random = zone-to-zone scatter
 sigma_fraction: 0.1     # relative scatter of the per-zone values when errors: random
-seed: 42
+seed: 42                # first seed; the figures show this lens
+seeds: 20               # manufacture each lens this many times and report mean and spread

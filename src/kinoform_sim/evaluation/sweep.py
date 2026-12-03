@@ -41,19 +41,38 @@ def _safe_call(f, wave):
         return np.nan
 
 
+def _nanmean(values):
+    values = np.asarray(values, dtype=float)
+    return np.nan if np.all(np.isnan(values)) else float(np.nanmean(values))
+
+
+def _nanstd(samples):
+    """Standard deviation over seeds (axis 0), ignoring failed runs; nan where every run failed."""
+    samples = np.asarray(samples, dtype=float)
+    out = np.full(samples.shape[1], np.nan)
+    ok = ~np.all(np.isnan(samples), axis=0)
+    out[ok] = np.nanstd(samples[:, ok], axis=0)
+    return out
+
+
 @dataclass
 class SweepSeries:
     """One curve of a sweep: a lens design illuminated at one energy.
 
     values:    metric name -> array with one entry per swept error value
+               (the mean over seeds when the sweep was repeated over seeds)
     reference: metric name -> value for the error-free lens at the same energy
     profiles:  focal-plane intensity cuts kept for plotting (see `sweep_error`), or None
+    spread:    metric name -> standard deviation over seeds, or None
+    samples:   metric name -> array of shape (n_seeds, n_values), or None
     """
     design: str
     energy: float
     values: dict
     reference: dict
     profiles: dict | None = None
+    spread: dict | None = None
+    samples: dict | None = None
 
 
 @dataclass
@@ -66,6 +85,7 @@ class SweepResult:
     metrics: list
     series: list = field(default_factory=list)
     error_kwargs: dict = field(default_factory=dict)
+    seeds: list | None = None
 
     def by_design(self, design, energy=None) -> SweepSeries:
         for s in self.series:
@@ -96,7 +116,7 @@ def _focus(design: LensDesign, grid: GridSpec, energy, w0, dispersive, error=Non
 
 def sweep_error(designs, grid: GridSpec, error_model, param, err_values, error_kwargs=None,
                 metrics=(focal_efficiency, FWHM), energies=None, w0=None, dispersive=False,
-                keep_profiles=0, name=None, verbose=True) -> SweepResult:
+                seeds=None, keep_profiles=0, name=None, verbose=True) -> SweepResult:
     '''
     Sweep an error magnitude (etch depth, taper width, height proportion, ...) and
     record focal-plane metrics for every lens design and illumination energy.
@@ -115,8 +135,13 @@ def sweep_error(designs, grid: GridSpec, error_model, param, err_values, error_k
                     The lens is always shaped for its design energy.
     - dispersive:   use the refractive index at the illumination energy instead of the
                     design energy. Only matters for off-design `energies`.
+    - seeds:        for random error models: repeat every error value once per seed and
+                    record the mean, the standard deviation and the individual samples.
+                    An integer n means seeds 0..n-1. Each seed is passed to the model as
+                    its `seed` argument.
     - keep_profiles: keep the focal intensity cut for this many evenly spaced error
                     values (plus the error-free reference), for slice plots. 1-D only.
+                    With seeds, the cuts are those of the first seed.
 
     Each series also holds the metrics of the ideal (error-free) lens at the same
     energy, which defines Strehl = 1.
@@ -127,6 +152,12 @@ def sweep_error(designs, grid: GridSpec, error_model, param, err_values, error_k
     metric_names = [m.__name__ for m in metrics]
     say = print if verbose else (lambda *a, **k: None)
 
+    if seeds is not None:
+        seeds = list(range(seeds)) if isinstance(seeds, (int, np.integer)) else [int(s) for s in seeds]
+        if not seeds:
+            raise ValueError("seeds must name at least one seed")
+        error_kwargs.pop("seed", None)  # the swept seeds replace a fixed one
+
     kept = set()
     if keep_profiles:
         if grid.dim != 1:
@@ -134,7 +165,8 @@ def sweep_error(designs, grid: GridSpec, error_model, param, err_values, error_k
         kept = set(np.unique(np.round(np.linspace(0, len(err_values) - 1, keep_profiles)).astype(int)).tolist())
 
     result = SweepResult(name=name or error_model.__name__, error=error_model.__name__, param=param,
-                         err_values=err_values, metrics=metric_names, error_kwargs=error_kwargs)
+                         err_values=err_values, metrics=metric_names, error_kwargs=error_kwargs,
+                         seeds=seeds)
 
     for design in designs:
         for E in ([design.energy] if energies is None else energies):
@@ -157,23 +189,39 @@ def sweep_error(designs, grid: GridSpec, error_model, param, err_values, error_k
                 profiles = {"x": np.asarray(ref_source.grid), "reference": np.asarray(ref_source.intensity()),
                             "indices": sorted(kept), "intensity": []}
 
+            samples = None if seeds is None else {m: np.zeros((len(seeds), len(err_values))) for m in metric_names}
+
             for i, e in enumerate(err_values):
-                source, lens, P_in = _focus(design, grid, E, w0, dispersive,
-                                            error=(error_model, {param: float(e), **error_kwargs}))
-                radius = airy_radius(source.wavelength, lens)
-                for m, m_name in zip(metrics, metric_names):
-                    bound = _bind_metric(m, ref_source=ref_source, P_in=P_in, radius=radius)
-                    out[m_name][i] = _safe_call(bound, source)
-                if i in kept:
-                    profiles["intensity"].append(np.asarray(source.intensity()))
+                for k, seed in enumerate([None] if seeds is None else seeds):
+                    kwargs = {param: float(e), **error_kwargs}
+                    if seed is not None:
+                        kwargs["seed"] = seed
+                    source, lens, P_in = _focus(design, grid, E, w0, dispersive, error=(error_model, kwargs))
+                    radius = airy_radius(source.wavelength, lens)
+                    for m, m_name in zip(metrics, metric_names):
+                        bound = _bind_metric(m, ref_source=ref_source, P_in=P_in, radius=radius)
+                        value = _safe_call(bound, source)
+                        if samples is None:
+                            out[m_name][i] = value
+                        else:
+                            samples[m_name][k, i] = value
+                    if i in kept and k == 0:
+                        profiles["intensity"].append(np.asarray(source.intensity()))
+
+                if samples is not None:
+                    for m_name in metric_names:
+                        out[m_name][i] = _nanmean(samples[m_name][:, i])
 
                 say(f"[{i+1}/{len(err_values)}] {param}={e:.3e}  "
-                    + "  ".join(f"{k}={out[k][i]:.3e}" for k in out))
+                    + "  ".join(f"{k}={out[k][i]:.3e}" for k in out)
+                    + (f"  (mean of {len(seeds)} seeds)" if seeds else ""))
 
             if profiles is not None:
                 profiles["intensity"] = np.array(profiles["intensity"])
+            spread = None if samples is None else {m: _nanstd(samples[m]) for m in metric_names}
             result.series.append(SweepSeries(design=design.name, energy=float(E), values=out,
-                                             reference=ref_vals, profiles=profiles))
+                                             reference=ref_vals, profiles=profiles,
+                                             spread=spread, samples=samples))
     return result
 
 
@@ -181,7 +229,7 @@ def run_sweep(config: dict, outdir) -> SweepResult:
     """Run the error sweep described by `config`; write the numbers and figures to `outdir`.
 
     Reads ``error``, ``sweep``, ``error_kwargs``, ``designs``, ``metrics``, ``energies``,
-    ``dispersive`` and ``plot`` from the config (see ``studies/README.md``).
+    ``dispersive``, ``seeds`` and ``plot`` from the config (see ``studies/README.md``).
     """
     from ..config import (design_from_config, grid_from_config, save_config, values_from_config)
     from ..optics import get_error
@@ -199,7 +247,7 @@ def run_sweep(config: dict, outdir) -> SweepResult:
         error_kwargs=config.get("error_kwargs"),
         metrics=[METRICS[m] for m in config.get("metrics", ["focal_efficiency", "FWHM"])],
         energies=config.get("energies"), w0=config["beam"].get("w0"),
-        dispersive=config.get("dispersive", False),
+        dispersive=config.get("dispersive", False), seeds=config.get("seeds"),
         keep_profiles=plot.get("slices", 0), name=config.get("name"),
     )
 
