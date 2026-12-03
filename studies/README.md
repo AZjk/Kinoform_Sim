@@ -24,13 +24,16 @@ Results go to `<study>/results/` (ignored by git): the numbers as `.json` / `.np
 | `cap_height` | Zones cut off below their design height. |
 | `cap_floor` | Etched valleys keeping a floor of material. |
 | `zone_warping` | Writing-beam width collapsing thin outer zones. |
-| `combined_errors` | A kinoform and a zone plate with a realistic stack of errors at once, manufactured 20 times to give the spread. |
-| `lens_comparison` | Parabolic lens, zone plate and kinoform side by side. `config_manufactured.yaml` compares an ideal and a manufactured kinoform. |
+| `combined_errors` | A kinoform and a zone plate with a realistic stack of errors at once, manufactured 20 times to give the spread. `config_random.yaml` scatters the errors from zone to zone, on a zone plate and on a kinoform at two heights. |
+| `lens_comparison` | Parabolic lens, zone plate and kinoform side by side. `config_manufactured.yaml` compares an ideal and a manufactured kinoform; `config_low_resolution.yaml` repeats the comparison for the low-resolution prescription (f = 1 m, R = 50 µm). |
 | `polychromatic` | The same lens under a monochromatic and a polychromatic beam. |
 | `lens_profiles` | Thickness profiles of the ideal lenses. |
 | `sideview` | Intensity in the x-z plane through the lens to the focus. |
 | `aperture_height` | Diffraction behind a slit as its height changes. |
 | `through_focus` | Where each lens actually focuses: focal shift, depth of focus, and every metric at z = f and at best focus. `config_polychromatic.yaml` does the same for beams of increasing bandwidth. |
+| `thin_lens_check` | Is the phase-screen lens model good enough? Each case is also propagated through the full lens thickness (multislice), and the two foci are compared at z = f, at best focus, and along error sweeps. |
+| `lens_tilt` | How far the optical axis of the lens may be off the beam direction. Each lens is tilted in the focusing plane; every angle is evaluated at best focus with a thin lens of the projected thickness and with the multislice model, for both orientations of the lens. |
+| `beam_divergence` | Divergent beams. An extended source (incoherent spread of angles) blurs the focus; a point source at a finite distance (curved wavefront) moves it. |
 | `error_summary` | One figure combining every sweep already run. Reads saved results; simulates nothing. |
 | `tolerance_table` | The error budget: for every sweep already run, the largest error before efficiency drops or the focus widens by a set fraction. Reads saved results; simulates nothing. |
 
@@ -68,6 +71,8 @@ seeds: 20                               # random error models only: repeat every
                                         # 0..19 (or list them); results hold mean, std and samples
 energies: [8000.0, 8100.0]              # optional: illuminate off the design energy
 dispersive: false                       # true = refractive index follows the illumination energy
+slice_thickness: 1.0e-7                 # optional: thick-lens (multislice) model with slices of this size [m]
+flat_side: upstream                     # with slice_thickness: which side of the lens faces the beam
 
 plot:
   style: split                          # split = efficiency + one FWHM panel per design; row = one panel per metric
@@ -96,6 +101,67 @@ cases:                  # each case is the baseline lens plus what it lists
     errors: [{model: kinoform_sidewall_taper, err: 5.0e-8, proportion: 1.0}]
   - {name: Poly +/-0.3%, spectrum: {spread_pct: 0.3, samples: 21}}
 ```
+
+### Thin-lens check
+
+```yaml
+multislice:
+  slice_thickness: 1.0e-7     # [m]
+  flat_side: upstream         # upstream: substrate side faces the beam; downstream: the relief
+
+scan: {half_range_dof: 1.5, num: 31, widths: 30}   # both models are scanned through focus
+
+cases:                        # as in the through-focus study
+  - {name: Kinoform}
+  - {name: Zone plate, type: fzp}
+
+convergence: [1.0e-6, 2.0e-7, 1.0e-7]   # slice thicknesses tried on the first case
+
+sweeps:                       # error sweeps run with both models, and with the lens reversed
+  - {name: Sidewall taper, error: kinoform_sidewall_taper, param: err, start: 0.0, stop: 1.0e-7, num: 21,
+     error_kwargs: {proportion: 1.0}, xlabel: "Taper [nm]", x_scale_factor: 1.0e+9}
+```
+
+### Lens tilt
+
+```yaml
+multislice:
+  slice_thickness: 1.0e-7     # [m]
+  flat_side: upstream         # each sweep is repeated with the lens reversed
+  pivot: 0.5                  # depth the lens rotates about, as a fraction of its thickness
+
+tilt: {start: 0.0, stop: 1.0e-2, num: 21}     # [rad], in the focusing plane
+scan: {half_range_dof: 1.5, num: 21, widths: 30}   # every angle is scanned through focus
+
+cases:                        # as in the through-focus study
+  - {name: Kinoform}
+  - name: Parabolic lens      # a case may override tilt, slice_thickness, pivot, reverse and scan
+    type: parabolic
+    slice_thickness: 1.0e-5
+    pivot: 0.0                # a refractive lens rotates about its apex
+    tilt: {stop: 3.0e-3}
+    scan: {half_range: 6.0e-3, num: 25, widths: 200}
+```
+
+`results/lens_tilt.json` holds, per lens and model (`projected`, `multislice`, `multislice_reversed`), the metrics at z = f and at best focus for every angle, and the tilt at which the efficiency has dropped and the FWHM has grown by 10 %.
+
+### Beam divergence
+
+```yaml
+angular_spread:               # extended source: rms width of a Gaussian spread of angles [rad]
+  values: [0.0, 1.0e-7, 3.0e-7, 1.0e-6]
+
+source_distance:              # point source at a finite distance [m]
+  values: [100.0, 30.0, 10.0]
+  half_range_dof: 1.5         # each scan covers the image distance +/- this many depths of focus
+  num: 31
+  widths: 30
+
+cases:                        # a case may give its own angular_spread and source_distances
+  - {name: Kinoform}
+```
+
+`results/beam_divergence.json` holds, per lens, the focus against the angular spread (with the 10 % tolerances) and one row per source distance: image distance, best focus found, and the metrics at z = f and at best focus.
 
 ### Lenses with errors
 

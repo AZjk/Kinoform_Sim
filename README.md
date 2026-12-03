@@ -28,6 +28,7 @@ Kinoform_Sim/
 │   │   ├── sources.py          # GaussianBeam, ConstantBeam, PolychromaticWaveform
 │   │   ├── apertures.py        # SingleSlit, CircularAperture; analytic DiffractionPatterns
 │   │   ├── propagators.py      # AngularSpectrum, ScaledAngularSpectrum (FFT + NUFFT)
+│   │   ├── multislice.py       # multislice(): the wave carried through the full lens thickness
 │   │   ├── lenses/
 │   │   │   ├── base.py         # CircularLens, XrayLens, PhaseWrappedLens
 │   │   │   ├── refractive.py   # OpticalLens, XrayParabolicLens
@@ -46,10 +47,13 @@ Kinoform_Sim/
 │   │   ├── sweep.py            # sweep_error(): one error magnitude against the metrics
 │   │   ├── tolerance.py        # tolerances(): the error at which a metric leaves tolerance
 │   │   ├── throughfocus.py     # through_focus(): best focus, focal shift, depth of focus
+│   │   ├── thicklens.py        # compare_models(): thin-lens model against multislice
+│   │   ├── alignment.py        # tilt_sweep(): lens axis not parallel to the beam
+│   │   ├── divergence.py       # angular_spread_sweep(), source_distance_scan(): divergent beams
 │   │   ├── comparison.py       # compare_lenses(), compare_beams()
 │   │   ├── io.py               # save / load sweep and comparison results
 │   │   └── system.py           # multi-object propagation, x-z side view
-│   ├── plotting/               # sweeps.py, comparison.py, throughfocus.py, profiles.py
+│   ├── plotting/               # sweeps.py, comparison.py, throughfocus.py, thicklens.py, alignment.py, divergence.py, profiles.py
 │   ├── config.py               # YAML study configs layered on a baseline
 │   ├── interactive.py          # prompt-driven writer of a baseline config
 │   └── multilayer/             # multilayer reflectivity (early stub)
@@ -58,6 +62,7 @@ Kinoform_Sim/
 │   ├── random_etch/  sidewall_taper/  zone_shrink/  height_shrink/  ...
 │   ├── lens_comparison/  polychromatic/  combined_errors/
 │   ├── through_focus/  tolerance_table/  error_summary/
+│   ├── thin_lens_check/  lens_tilt/  beam_divergence/
 │   └── ...
 └── tests/                      # pytest: checks against analytic results
 ```
@@ -146,6 +151,48 @@ scan = through_focus(case, grid, z, window)
 print(scan.focal_shift, scan.depth_of_focus, scan.nominal["I_max"], scan.best["I_max"])
 ```
 
+### Thin lens or thick lens
+
+By default a lens is a phase screen on one plane. That assumes the wave does not spread sideways inside the lens, which holds while the lens is thin compared with d²/λ for its smallest lateral feature d. Passing `slice_thickness` carries the wave through the full thickness slice by slice instead (multislice):
+
+```python
+from kinoform_sim.evaluation.thicklens import compare_models
+
+wave, P_in = focus(lens, AngularSpectrum(sim), design.energy, slice_thickness=1e-7)   # 100 nm slices
+result = sweep_error(design, grid, kinoform_sidewall_taper, "err", values, slice_thickness=1e-7)
+
+comparison = compare_models(LensCase("Kinoform", design), grid, slice_thickness=1e-7)
+print(comparison.thin.best["eff"], comparison.thick.best["eff"])
+```
+
+`flat_side="upstream"` (default) puts the substrate side towards the beam, `"downstream"` the relief. For the baseline lens (155 nm outer zones, 20 µm thick) the thick model gives 11 % less efficiency than the thin one; for a zone plate or a lens with micrometre zones the two agree. Multislice takes a monochromatic wave.
+
+### Tilted lenses and divergent beams
+
+`focus`, `illuminate` and `through_focus` take three more arguments for a lens that is not aligned with the beam and for a beam that is not a plane wave:
+
+```python
+from kinoform_sim.evaluation.alignment import tilt_sweep, tilt_tolerances
+from kinoform_sim.evaluation.divergence import angular_samples, angular_spread_sweep, source_distance_scan
+from kinoform_sim.evaluation.runner import image_distance
+
+# lens axis 2 mrad off the beam, in the focusing plane
+wave, P_in = focus(lens, AngularSpectrum(sim), design.energy, tilt=2e-3, slice_thickness=1e-7)   # multislice
+wave, P_in = focus(lens, AngularSpectrum(sim), design.energy, tilt=2e-3)                         # projected thickness
+
+sweep = tilt_sweep(LensCase("Kinoform", design), grid, np.linspace(0, 1e-2, 21))
+print(tilt_tolerances(sweep))                 # tilt for a 10 % efficiency loss, per model
+
+# point source 30 m upstream: curved wavefront, focus at f p / (p - f)
+wave, P_in = focus(lens, AngularSpectrum(sim), design.energy, source_distance=30.0, distance=image_distance(design.f, 30.0))
+
+# extended source: incoherent beam with an rms angular spread of 0.3 urad
+angles, weights = angular_samples(3e-7, design.wavelength, 2 * design.R)
+wave, P_in = focus(lens, AngularSpectrum(sim), design.energy, angles=angles, angle_weights=weights)
+```
+
+The tilt is computed in the frame of the beam: the beam stays along z and the lens is sheared, each depth z displaced sideways by (z − z_pivot)·tan(tilt), so the focus stays on the grid axis. `pivot` is the depth the lens rotates about (fraction of its thickness, default 0.5); moving it only translates the lens. Without `slice_thickness` the tilted lens is a thin lens of the thickness a straight ray crosses (`projected_thickness`). Tilt is 1-D only, and second-order terms in the angle are dropped. A tilted lens gives a lopsided focus, so `tilt_sweep` measures the FWHM on both sides of the peak (`full_width_half_maximum`); the default `FWHM` doubles the half width on one side, which is exact only for a symmetric focus. An angular spread uses the same field stack as a polychromatic beam, so the two cannot be combined.
+
 ### The underlying classes
 
 `LensDesign` and `focus` are conveniences; the classes can be used directly.
@@ -192,6 +239,8 @@ Energy is supplied in eV; wavelength is derived automatically via `hc/E`.
 |---|---|
 | `AngularSpectrum` | Standard FFT-based angular spectrum method with evanescent filtering and Matsushima–Shimobaba bandwidth limiting |
 | `ScaledAngularSpectrum` | Scaled angular spectrum via a type-2 NUFFT (finufft) for zoom-in propagation with magnification factors `Rx`, `Ry ≤ 1` |
+
+`multislice(lens, wave, slice_thickness)` is not a free-space propagator: it carries a wave through the thickness of a lens, alternating the phase of one slice with a vacuum step.
 
 ### Apertures
 
@@ -255,7 +304,7 @@ pytest                  # everything, about two minutes
 pytest -m "not slow"    # skip the long 2-D case
 ```
 
-The tests compare the simulation with analytic results (Fraunhofer and Airy patterns, Gaussian beam propagation, power conservation, FWHM), check every error model, the seed statistics, the tolerance extraction and the through-focus scan, and verify that each study config is valid. Several also save figures for inspection under `tests/test_figs/`.
+The tests compare the simulation with analytic results (Fraunhofer and Airy patterns, Gaussian beam propagation, power conservation, FWHM), check every error model, the seed statistics, the tolerance extraction, the through-focus scan, the multislice model, tilted lenses and divergent beams, and verify that each study config is valid. Several also save figures for inspection under `tests/test_figs/`.
 
 ---
 
