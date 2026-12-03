@@ -1,0 +1,8 @@
+# Error budget: the largest error each sweep allows before a metric degrades.
+# metric -> relative change that counts as out of tolerance (negative = a drop)
+criteria:
+  focal_efficiency: -0.10     # 10 % of the error-free efficiency lost
+  FWHM: 0.10                  # focus 10 % wider than error-free
+
+# Sweep studies to include; empty = every study that has saved sweep results.
+studies: []

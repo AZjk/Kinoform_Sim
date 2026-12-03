@@ -1,4 +1,4 @@
-"""Checks on the analyses built on top of single runs: seed statistics, through-focus scans."""
+"""Checks on the analyses built on top of single runs: seed statistics, tolerances, through-focus scans."""
 import numpy as np
 import pytest
 
@@ -8,7 +8,8 @@ from kinoform_sim.evaluation.metrics import FWHM, focal_efficiency
 from kinoform_sim.evaluation.runner import GridSpec, focal_window
 from kinoform_sim.evaluation.sweep import sweep_error
 from kinoform_sim.evaluation.throughfocus import depth_of_focus, through_focus
-from kinoform_sim.optics import LensDesign, random_etch, zone_shift
+from kinoform_sim.evaluation.tolerance import crossing, tolerances
+from kinoform_sim.optics import LensDesign, kinoform_sidewall_taper, random_etch, zone_shift
 
 E, F, R = 8.0e3, 0.1, 1e-4
 GRID = GridSpec(Lx=3e-4, Lz=10000, N=40000)
@@ -59,6 +60,46 @@ def test_seeded_sweep_roundtrip_and_plots(seeded_sweep, tmp_path):
     plot_sweep_row(loaded, tmp_path / "row.png")
     plot_sweep_split(loaded, tmp_path / "split.png")
     assert (tmp_path / "row.png").stat().st_size > 0 and (tmp_path / "split.png").stat().st_size > 0
+
+
+# ---- tolerances -------------------------------------------------------------
+
+def test_crossing_interpolates():
+    x = [0.0, 10.0, 20.0, 30.0]
+    assert crossing(x, [1.0, 0.95, 0.85, 0.5], 0.9, rising=False) == (pytest.approx(15.0), "ok")
+    assert crossing(x, [1.0, 1.05, 1.15, 2.0], 1.1, rising=True) == (pytest.approx(15.0), "ok")
+
+
+def test_crossing_follows_sweep_order():
+    # a sweep that runs downwards (e.g. height 100 % -> 70 %) is read in the order it was run
+    value, status = crossing([1.0, 0.9, 0.8, 0.7], [1.0, 0.95, 0.85, 0.5], 0.9, rising=False)
+    assert (value, status) == (pytest.approx(0.85), "ok")
+
+
+def test_crossing_edge_cases():
+    x = [0.0, 10.0, 20.0]
+    assert crossing(x, [1.0, 0.99, 0.98], 0.9, rising=False) == (20.0, "beyond")
+    assert crossing(x, [0.5, 0.4, 0.3], 0.9, rising=False) == (0.0, "below")
+    assert crossing(x, [1.0, 1.02, np.nan], 1.1, rising=True) == (10.0, "undefined")
+    # only the first failure counts, even if the metric recovers afterwards
+    assert crossing([0, 10, 20, 30], [1.0, 0.8, 0.95, 0.8], 0.9, rising=False) == (pytest.approx(5.0), "ok")
+
+
+def test_tolerances_of_a_sweep():
+    result = sweep_error(DESIGN, GRID, kinoform_sidewall_taper, "err", np.linspace(0, 1e-7, 6),
+                         error_kwargs={"proportion": 1.0}, metrics=(focal_efficiency, FWHM), verbose=False)
+    rows = {row["metric"]: row for row in tolerances(result, {"focal_efficiency": -0.10, "FWHM": 0.10})}
+
+    eff = rows["focal_efficiency"]
+    assert eff["status"] == "ok" and 0 < eff["tolerance"] < 1e-7
+    assert eff["threshold"] == pytest.approx(0.9 * eff["reference"])
+    # the sweep really is inside tolerance just before that point and outside just after
+    values = result.series[0].values["focal_efficiency"]
+    j = np.searchsorted(result.err_values, eff["tolerance"])
+    assert values[j - 1] >= eff["threshold"] > values[j]
+    # a stricter criterion gives a tighter tolerance
+    strict = tolerances(result, {"focal_efficiency": -0.02})[0]
+    assert strict["tolerance"] < eff["tolerance"]
 
 
 # ---- through-focus ----------------------------------------------------------
