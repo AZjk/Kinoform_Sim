@@ -16,7 +16,7 @@ Results go to `<study>/results/` (ignored by git): the numbers as `.json` / `.np
 
 | Study | Question |
 |---|---|
-| `random_etch` | Random surface roughness against focal efficiency and FWHM. `config_coarse.yaml` is a second variant: uniform roughness up to 2 µm on the baseline lens. |
+| `random_etch` | Random surface roughness against focal efficiency and FWHM, averaged over 20 random surfaces. `config_coarse.yaml` is a second variant: uniform roughness up to 2 µm on the baseline lens. |
 | `periodic_etch` | Periodic height perturbation. |
 | `sidewall_taper` | Taper on the vertical wall of each kinoform zone. |
 | `zone_shrink` | Radial shrinkage of every kinoform zone. |
@@ -24,13 +24,15 @@ Results go to `<study>/results/` (ignored by git): the numbers as `.json` / `.np
 | `cap_height` | Zones cut off below their design height. |
 | `cap_floor` | Etched valleys keeping a floor of material. |
 | `zone_warping` | Writing-beam width collapsing thin outer zones. |
-| `combined_errors` | A kinoform and a zone plate with a realistic stack of errors at once. |
+| `combined_errors` | A kinoform and a zone plate with a realistic stack of errors at once, manufactured 20 times to give the spread. |
 | `lens_comparison` | Parabolic lens, zone plate and kinoform side by side. `config_manufactured.yaml` compares an ideal and a manufactured kinoform. |
 | `polychromatic` | The same lens under a monochromatic and a polychromatic beam. |
 | `lens_profiles` | Thickness profiles of the ideal lenses. |
 | `sideview` | Intensity in the x-z plane through the lens to the focus. |
 | `aperture_height` | Diffraction behind a slit as its height changes. |
+| `through_focus` | Where each lens actually focuses: focal shift, depth of focus, and every metric at z = f and at best focus. `config_polychromatic.yaml` does the same for beams of increasing bandwidth. |
 | `error_summary` | One figure combining every sweep already run. Reads saved results; simulates nothing. |
+| `tolerance_table` | The error budget: for every sweep already run, the largest error before efficiency drops or the focus widens by a set fraction. Reads saved results; simulates nothing. |
 
 ## Configuration
 
@@ -62,6 +64,8 @@ designs:                                # lenses to sweep; omit to use the basel
   - {label: Low-Resolution, f: 1.0, R: 5.0e-5}
 
 metrics: [focal_efficiency, FWHM]       # default; also strehl_ratio, max_intensity, ...
+seeds: 20                               # random error models only: repeat every point with seeds
+                                        # 0..19 (or list them); results hold mean, std and samples
 energies: [8000.0, 8100.0]              # optional: illuminate off the design energy
 dispersive: false                       # true = refractive index follows the illumination energy
 
@@ -74,6 +78,24 @@ plot:
 ```
 
 Other `plot` keys: `title`, `xscale`, `yscale`, `xlim`, `ylim`, `ylim_spread` (y-range as a fraction around the error-free value), `invert_x`.
+
+A sweep should start at the error-free lens and move away from it. `tolerance_table` reads each curve in that order and reports the first point where a metric leaves tolerance.
+
+### Through-focus scans
+
+```yaml
+scan:
+  half_range_dof: 6     # scan f +/- this many depths of focus, 2*lambda*(f/2R)^2 ...
+  # half_range: 2.0e-3  # ... or give the half range in metres
+  num: 121              # number of planes
+  widths: 30            # transverse window, in FWHM of the ideal focus
+
+cases:                  # each case is the baseline lens plus what it lists
+  - {name: Ideal}
+  - name: Taper 50 nm
+    errors: [{model: kinoform_sidewall_taper, err: 5.0e-8, proportion: 1.0}]
+  - {name: Poly +/-0.3%, spectrum: {spread_pct: 0.3, samples: 21}}
+```
 
 ### Lenses with errors
 

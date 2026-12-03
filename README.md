@@ -44,10 +44,12 @@ Kinoform_Sim/
 │   │   ├── metrics.py          # FWHM, focal_efficiency, total_power, Strehl ratio
 │   │   ├── runner.py           # GridSpec, focus(), collect_metrics(), focal_window()
 │   │   ├── sweep.py            # sweep_error(): one error magnitude against the metrics
+│   │   ├── tolerance.py        # tolerances(): the error at which a metric leaves tolerance
+│   │   ├── throughfocus.py     # through_focus(): best focus, focal shift, depth of focus
 │   │   ├── comparison.py       # compare_lenses(), compare_beams()
 │   │   ├── io.py               # save / load sweep and comparison results
 │   │   └── system.py           # multi-object propagation, x-z side view
-│   ├── plotting/               # sweeps.py, comparison.py, profiles.py
+│   ├── plotting/               # sweeps.py, comparison.py, throughfocus.py, profiles.py
 │   ├── config.py               # YAML study configs layered on a baseline
 │   ├── interactive.py          # prompt-driven writer of a baseline config
 │   └── multilayer/             # multilayer reflectivity (early stub)
@@ -55,6 +57,7 @@ Kinoform_Sim/
 │   ├── baseline.yaml
 │   ├── random_etch/  sidewall_taper/  zone_shrink/  height_shrink/  ...
 │   ├── lens_comparison/  polychromatic/  combined_errors/
+│   ├── through_focus/  tolerance_table/  error_summary/
 │   └── ...
 └── tests/                      # pytest: checks against analytic results
 ```
@@ -120,6 +123,27 @@ result = sweep_error(design, grid, kinoform_sidewall_taper, "err", np.linspace(0
                      error_kwargs={"proportion": 1.0})
 save_sweep(result, "results")
 plot_sweep_row(result, "results/taper.png", {"xlabel": "Taper [nm]", "x_scale_factor": 1e9})
+```
+
+For a random error model, `seeds=20` repeats every point with 20 random surfaces; the result then holds the mean, the standard deviation and the individual samples, and the plots show the spread as a band.
+
+### A tolerance and a through-focus scan
+
+```python
+from kinoform_sim.evaluation.tolerance import tolerances
+from kinoform_sim.evaluation.throughfocus import through_focus, depth_of_focus
+from kinoform_sim.evaluation.comparison import LensCase
+from kinoform_sim.evaluation.runner import focal_window
+
+# the taper at which 10 % of the efficiency is lost
+print(tolerances(result, {"focal_efficiency": -0.10})[0]["tolerance"])
+
+# scan the planes around the design focal plane
+z = design.f + np.linspace(-5, 5, 101) * depth_of_focus(design)
+window = focal_window(design, grid, widths=30)
+case = LensCase("Taper 50 nm", design, errors=[(kinoform_sidewall_taper, {"err": 5e-8})])
+scan = through_focus(case, grid, z, window)
+print(scan.focal_shift, scan.depth_of_focus, scan.nominal["I_max"], scan.best["I_max"])
 ```
 
 ### The underlying classes
@@ -231,7 +255,7 @@ pytest                  # everything, about two minutes
 pytest -m "not slow"    # skip the long 2-D case
 ```
 
-The tests compare the simulation with analytic results (Fraunhofer and Airy patterns, Gaussian beam propagation, power conservation, FWHM), check every error model, and verify that each study config is valid. Several also save figures for inspection under `tests/test_figs/`.
+The tests compare the simulation with analytic results (Fraunhofer and Airy patterns, Gaussian beam propagation, power conservation, FWHM), check every error model, the seed statistics, the tolerance extraction and the through-focus scan, and verify that each study config is valid. Several also save figures for inspection under `tests/test_figs/`.
 
 ---
 
