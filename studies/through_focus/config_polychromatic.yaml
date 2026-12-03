@@ -1,0 +1,16 @@
+# The ideal kinoform under beams of increasing bandwidth.
+# Each energy focuses at a different distance, so the scan has to be much longer than
+# for fabrication errors, and the spectrum needs enough samples that neighbouring
+# energies focus closer together than the depth of focus.
+grid: {precision: single}
+
+scan:
+  half_range: 2.0e-3    # [m]
+  num: 161
+  widths: 30
+
+cases:
+  - {name: Mono}
+  - {name: Poly +/-0.1%, spectrum: {spread_pct: 0.1, samples: 9}}
+  - {name: Poly +/-0.3%, spectrum: {spread_pct: 0.3, samples: 21}}
+  - {name: Poly +/-1%, spectrum: {spread_pct: 1.0, samples: 61}}

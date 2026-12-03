@@ -6,7 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
-__all__ = ["save_sweep", "load_sweep", "save_comparison", "load_comparison"]
+__all__ = ["save_sweep", "load_sweep", "save_comparison", "load_comparison",
+           "save_through_focus", "load_through_focus"]
 
 
 def _plain(value):
@@ -126,3 +127,54 @@ def load_comparison(outdir, stem="comparison"):
     arrays = np.load(outdir / f"{stem}.npz")
     names = sorted({key.rsplit("/", 1)[0] for key in arrays.files})
     return meta, {name: (arrays[f"{name}/x"], arrays[f"{name}/I"]) for name in names}
+
+
+def save_through_focus(scans, outdir, stem="through_focus"):
+    """Write a list of :class:`~kinoform_sim.evaluation.throughfocus.ThroughFocusScan`.
+
+    ``<stem>.json`` holds the summary of every case (focal shift, depth of focus,
+    metrics at the design focal plane and at best focus); ``<stem>.npz`` holds the
+    curves and intensity maps as ``<name>/z``, ``<name>/<metric>``, ``<name>/x`` and
+    ``<name>/intensity``.
+    """
+    outdir = Path(outdir)
+    outdir.mkdir(parents=True, exist_ok=True)
+
+    meta = [{"name": s.name, "f": s.f, "focal_shift": s.focal_shift, "depth_of_focus": s.depth_of_focus,
+             "nominal": s.nominal, "best": s.best} for s in scans]
+    with open(outdir / f"{stem}.json", "w") as file:
+        json.dump(_plain(meta), file, indent=1)
+
+    arrays = {}
+    for s in scans:
+        arrays[f"{s.name}/z"], arrays[f"{s.name}/x"], arrays[f"{s.name}/intensity"] = s.z, s.x, s.intensity
+        for metric, values in s.curves.items():
+            arrays[f"{s.name}/{metric}"] = values
+    np.savez_compressed(outdir / f"{stem}.npz", **arrays)
+    print(f"Saved through-focus data to {outdir / stem}.json/.npz")
+
+
+def load_through_focus(outdir, stem="through_focus"):
+    """Read back what :func:`save_through_focus` wrote."""
+    from .throughfocus import ThroughFocusScan
+
+    outdir = Path(outdir)
+    with open(outdir / f"{stem}.json") as file:
+        meta = json.load(file)
+    arrays = np.load(outdir / f"{stem}.npz")
+
+    def _nan(value):
+        return np.nan if value is None else value
+
+    scans = []
+    for m in meta:
+        name = m["name"]
+        curves = {key[len(name) + 1:]: arrays[key] for key in arrays.files
+                  if key.startswith(f"{name}/") and key.rsplit("/", 1)[1] not in ("z", "x", "intensity")}
+        scans.append(ThroughFocusScan(
+            name=name, z=arrays[f"{name}/z"], f=m["f"], curves=curves, x=arrays[f"{name}/x"],
+            intensity=arrays[f"{name}/intensity"],
+            nominal={k: _nan(v) for k, v in m["nominal"].items()},
+            best={k: _nan(v) for k, v in m["best"].items()},
+            focal_shift=_nan(m["focal_shift"]), depth_of_focus=_nan(m["depth_of_focus"])))
+    return scans

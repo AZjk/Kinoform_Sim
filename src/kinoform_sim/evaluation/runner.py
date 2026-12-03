@@ -19,7 +19,7 @@ from ..optics import (AngularSpectrum, ConstantBeam, GaussianBeam, LensDesign,
                       PolychromaticWaveform, Propagator, SimulationObject, ThinLens)
 from .metrics import FWHM, focal_efficiency, focal_power, max_intensity, mean_intensity, total_power
 
-__all__ = ["GridSpec", "make_beam", "focus", "airy_radius", "collect_metrics",
+__all__ = ["GridSpec", "make_beam", "illuminate", "focus", "airy_radius", "collect_metrics",
            "print_comparison", "FocalWindow", "focal_window"]
 
 
@@ -76,9 +76,8 @@ def check_sampling(wave, lens: ThinLens):
         print(f"[WARNING: under-sampled (dx={simulation.Lx/simulation.Nx:.3e} >= f_s={f_s:.3e})")
 
 
-def focus(lens: ThinLens, propagator: Propagator, energy, w0=None, energies=None, weights=None,
-          dispersive=True):
-    """Send one beam through `lens`, propagate to its focal plane, return ``(focal_wave, incident_power)``.
+def illuminate(lens: ThinLens, energy, w0=None, energies=None, weights=None, dispersive=True):
+    """Send one beam through `lens` and return ``(wave, incident_power)`` just behind it.
 
     The incident power is taken after the lens aperture but before its phase.
     With `dispersive` the lens uses the refractive index of its material at each beam
@@ -94,10 +93,19 @@ def focus(lens: ThinLens, propagator: Propagator, energy, w0=None, energies=None
     source.filter(lens)
     incident_power = total_power(source)
 
-    # propagate to focal plane
     lens.transform(source)
-    source.propagate(lens.f, propagator)
+    return source, incident_power
 
+
+def focus(lens: ThinLens, propagator: Propagator, energy, w0=None, energies=None, weights=None,
+          dispersive=True):
+    """Send one beam through `lens`, propagate to its focal plane, return ``(focal_wave, incident_power)``.
+
+    See :func:`illuminate` for the arguments.
+    """
+    source, incident_power = illuminate(lens, energy, w0=w0, energies=energies, weights=weights,
+                                        dispersive=dispersive)
+    source.propagate(lens.f, propagator)
     return source, incident_power
 
 

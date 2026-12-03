@@ -1,0 +1,21 @@
+# Where does a kinoform with fabrication errors actually focus?
+scan:
+  half_range_dof: 6     # scan f +/- this many depths of focus, 2*lambda*(f/2R)^2
+  num: 121              # number of planes
+  widths: 30            # transverse window, in FWHM of the ideal focus
+# Alternatively give the range in metres:  half_range: 5.0e-4
+
+# Each case is the baseline lens plus its own errors. A case may also override lens
+# fields (f, R, type, ...) or add `spectrum: {spread_pct, samples}` for a polychromatic beam.
+cases:
+  - {name: Ideal}
+  - name: Height 60%
+    errors: [{model: kinoform_height_shrink, height: 0.6, proportion: true}]
+  - name: Taper 50 nm
+    errors: [{model: kinoform_sidewall_taper, err: 5.0e-8, proportion: 1.0}]
+  - name: Shrink 50 nm
+    errors: [{model: kinoform_zone_shrink, err: 5.0e-8}]
+  - name: Zone shift 20 nm
+    errors: [{model: zone_shift, err: 2.0e-8}]
+  - name: Warp 300 nm
+    errors: [{model: kinoform_zone_warping, beam_width: 3.0e-7}]

@@ -97,8 +97,9 @@ def test_study_config_is_valid(path):
     config = load_config(path)
     grid_from_config(config)
     design_from_config(config)
-    for lens in config.get("designs", []) + config.get("lenses", []):
-        spec = {k: v for k, v in lens.items() if k not in ("errors", "display_zones", "aspect_ratio", "ideal_aspect_ratio")}
+    for lens in config.get("designs", []) + config.get("lenses", []) + config.get("cases", []):
+        spec = {k: v for k, v in lens.items() if k not in ("errors", "display_zones", "aspect_ratio",
+                                                           "ideal_aspect_ratio", "spectrum")}
         design_from_config(config, spec)
         errors_from_config(lens.get("errors"))
     if "error" in config:

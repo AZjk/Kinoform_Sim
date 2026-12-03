@@ -1,12 +1,14 @@
-"""Checks on the analyses built on top of single runs: seed statistics."""
+"""Checks on the analyses built on top of single runs: seed statistics, through-focus scans."""
 import numpy as np
 import pytest
 
-from kinoform_sim.evaluation.io import load_sweep, save_sweep
+from kinoform_sim.evaluation.comparison import LensCase, make_spectrum
+from kinoform_sim.evaluation.io import (load_sweep, load_through_focus, save_sweep, save_through_focus)
 from kinoform_sim.evaluation.metrics import FWHM, focal_efficiency
-from kinoform_sim.evaluation.runner import GridSpec
+from kinoform_sim.evaluation.runner import GridSpec, focal_window
 from kinoform_sim.evaluation.sweep import sweep_error
-from kinoform_sim.optics import LensDesign, random_etch
+from kinoform_sim.evaluation.throughfocus import depth_of_focus, through_focus
+from kinoform_sim.optics import LensDesign, random_etch, zone_shift
 
 E, F, R = 8.0e3, 0.1, 1e-4
 GRID = GridSpec(Lx=3e-4, Lz=10000, N=40000)
@@ -57,3 +59,61 @@ def test_seeded_sweep_roundtrip_and_plots(seeded_sweep, tmp_path):
     plot_sweep_row(loaded, tmp_path / "row.png")
     plot_sweep_split(loaded, tmp_path / "split.png")
     assert (tmp_path / "row.png").stat().st_size > 0 and (tmp_path / "split.png").stat().st_size > 0
+
+
+# ---- through-focus ----------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def scans():
+    dof = depth_of_focus(DESIGN)
+    z = F + np.linspace(-5 * dof, 5 * dof, 41)
+    window = focal_window(DESIGN, GRID, widths=30)
+    cases = [LensCase("Ideal", DESIGN), LensCase("Shifted", DESIGN, errors=[(zone_shift, {"err": 2e-8})])]
+    return [through_focus(case, GRID, z, window, verbose=False) for case in cases]
+
+
+def test_ideal_lens_focuses_at_f(scans):
+    ideal = scans[0]
+    dof = depth_of_focus(DESIGN)
+    assert abs(ideal.focal_shift) < 0.05 * dof
+    assert ideal.best["I_max"] == pytest.approx(ideal.nominal["I_max"], rel=1e-3)
+    assert dof < ideal.depth_of_focus < 6 * dof          # the axial FWHM is a few nominal depths of focus
+    assert ideal.intensity.shape == (41, len(ideal.x)) and len(ideal.x) <= 1024
+    # the peak-intensity curve is highest at the centre of the scan
+    assert np.argmax(ideal.curves["I_max"]) == 20
+
+
+def test_zone_shift_moves_the_focus_and_refocusing_recovers_it(scans):
+    ideal, shifted = scans
+    assert shifted.focal_shift > 0.2 * depth_of_focus(DESIGN)
+    assert shifted.nominal["I_max"] < 0.97 * ideal.nominal["I_max"]      # looks degraded at z = f ...
+    assert shifted.best["I_max"] > 0.99 * ideal.best["I_max"]            # ... but is nearly ideal at best focus
+
+
+def test_polychromatic_scan_runs_and_is_dimmer():
+    dof = depth_of_focus(DESIGN)
+    grid = GRID.replace(precision="single")
+    window = focal_window(DESIGN, grid, widths=30)
+    energies, weights = make_spectrum(E, 0.3, 9)
+    z = F + np.linspace(-4 * dof, 4 * dof, 9)
+    mono = through_focus(LensCase("Mono", DESIGN), grid, z, window, verbose=False)
+    poly = through_focus(LensCase("Poly", DESIGN), grid, z, window, energies=energies, weights=weights, verbose=False)
+    assert poly.best["I_max"] < 0.8 * mono.best["I_max"]
+
+
+def test_through_focus_roundtrip_and_plot(scans, tmp_path):
+    from kinoform_sim.plotting.throughfocus import plot_through_focus
+
+    save_through_focus(scans, tmp_path)
+    loaded = load_through_focus(tmp_path)
+    assert [s.name for s in loaded] == ["Ideal", "Shifted"]
+    for a, b in zip(loaded, scans):
+        np.testing.assert_array_equal(a.z, b.z)
+        np.testing.assert_array_equal(a.intensity, b.intensity)
+        assert set(a.curves) == set(b.curves)
+        np.testing.assert_array_equal(a.curves["I_max"], b.curves["I_max"])
+        assert a.focal_shift == pytest.approx(b.focal_shift)
+        assert a.best == pytest.approx(b.best)
+
+    plot_through_focus(loaded, tmp_path / "tf.png")
+    assert (tmp_path / "tf.png").stat().st_size > 0
