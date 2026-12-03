@@ -1,0 +1,11 @@
+# Ideal parabolic lens, zone plate and kinoform of the low-resolution prescription.
+lens: {f: 1.0, R: 5.0e-5}
+grid: {precision: single}
+
+lenses:
+  - {name: Parabolic, type: parabolic}
+  - {name: FZP, type: fzp}
+  - {name: Kinoform, type: kinoform}
+
+plot:
+  mark_fwhm: true
