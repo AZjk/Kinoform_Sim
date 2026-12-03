@@ -151,3 +151,33 @@ def strehl_ratio(wave_in: Waveform, wave_out: Waveform):
     I1 = np.max(wave_in.intensity())
     I2 = np.max(wave_out.intensity())
     return I2/I1
+
+
+def full_width_half_maximum(wave: Waveform):
+    """Distance between the two half-maximum points on either side of the peak [m].
+
+    :func:`FWHM` doubles the half width on one side of the peak, which is exact for a
+    symmetric focus. A tilted lens gives a lopsided one (coma), and then the two half
+    widths differ; this function measures both. Returns nan if a half-maximum point
+    lies outside the window.
+    """
+    I = np.asarray(wave.intensity())
+    if wave.dim == 1:
+        x = np.asarray(wave.grid) * wave.Rx
+    else:
+        X, _ = wave.grid
+        row = np.unravel_index(np.argmax(I), I.shape)[0]
+        x, I = np.asarray(X[row, :]) * wave.Rx, I[row, :]
+    peak = int(np.argmax(I))
+    half = I[peak] / 2
+
+    def half_point(indices):
+        previous = peak
+        for j in indices:
+            if I[j] <= half:
+                # linear interpolation between the last sample above and the first below
+                return x[previous] + (half - I[previous]) * (x[j] - x[previous]) / (I[j] - I[previous])
+            previous = j
+        return np.nan
+
+    return float(half_point(range(peak + 1, len(I))) - half_point(range(peak - 1, -1, -1)))

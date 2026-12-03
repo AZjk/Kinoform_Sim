@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..optics import AngularSpectrum, LensDesign
+from ..optics import AngularSpectrum, LensDesign, multislice
 from .metrics import (FWHM, focal_efficiency, max_intensity, mean_intensity, strehl_ratio, total_power)
 from .runner import GridSpec, airy_radius, make_beam
 
@@ -94,7 +94,8 @@ class SweepResult:
         raise KeyError(design)
 
 
-def _focus(design: LensDesign, grid: GridSpec, energy, w0, dispersive, error=None):
+def _focus(design: LensDesign, grid: GridSpec, energy, w0, dispersive, error=None, slice_thickness=None,
+           flat_side="upstream"):
     """One run of the sweep: ideal lens, incident power, then the error, then the focus."""
     simulation = grid.build()
     source = make_beam(simulation, energy, w0=w0)
@@ -109,14 +110,20 @@ def _focus(design: LensDesign, grid: GridSpec, energy, w0, dispersive, error=Non
     if error is not None:
         error_model, kwargs = error
         lens.add_error(error_model, **kwargs)
-    lens.transform(source)
-    source.propagate(lens.f, AngularSpectrum(simulation))
+    if slice_thickness is None:
+        lens.transform(source)
+        source.propagate(lens.f, AngularSpectrum(simulation))
+    else:
+        # thick-lens model: the focal plane stays a distance f behind the entrance plane
+        travelled = multislice(lens, source, slice_thickness=slice_thickness, flat_side=flat_side)
+        source.propagate(lens.f - travelled, AngularSpectrum(simulation))
     return source, lens, P_in
 
 
 def sweep_error(designs, grid: GridSpec, error_model, param, err_values, error_kwargs=None,
                 metrics=(focal_efficiency, FWHM), energies=None, w0=None, dispersive=False,
-                seeds=None, keep_profiles=0, name=None, verbose=True) -> SweepResult:
+                seeds=None, keep_profiles=0, name=None, verbose=True, slice_thickness=None,
+                flat_side="upstream") -> SweepResult:
     '''
     Sweep an error magnitude (etch depth, taper width, height proportion, ...) and
     record focal-plane metrics for every lens design and illumination energy.
@@ -139,6 +146,10 @@ def sweep_error(designs, grid: GridSpec, error_model, param, err_values, error_k
                     record the mean, the standard deviation and the individual samples.
                     An integer n means seeds 0..n-1. Each seed is passed to the model as
                     its `seed` argument.
+    - slice_thickness: carry the wave through the full thickness of the lens in slices of
+                    this size [m] instead of using the thin-lens model (see
+                    kinoform_sim.optics.multislice). Slower by the number of slices.
+                    `flat_side` says which side of the lens faces the beam.
     - keep_profiles: keep the focal intensity cut for this many evenly spaced error
                     values (plus the error-free reference), for slice plots. 1-D only.
                     With seeds, the cuts are those of the first seed.
@@ -176,7 +187,8 @@ def sweep_error(designs, grid: GridSpec, error_model, param, err_values, error_k
 
             # Per-energy ideal reference: design-wavelength lens, no errors,
             # illuminated at E. Defines Strehl=1 at err=0.
-            ref_source, ref_lens, ref_P_in = _focus(design, grid, E, w0, dispersive)
+            ref_source, ref_lens, ref_P_in = _focus(design, grid, E, w0, dispersive, slice_thickness=slice_thickness,
+                                                         flat_side=flat_side)
             ref_radius = airy_radius(ref_source.wavelength, ref_lens)
             ref_vals = {}
             for m, m_name in zip(metrics, metric_names):
@@ -196,7 +208,8 @@ def sweep_error(designs, grid: GridSpec, error_model, param, err_values, error_k
                     kwargs = {param: float(e), **error_kwargs}
                     if seed is not None:
                         kwargs["seed"] = seed
-                    source, lens, P_in = _focus(design, grid, E, w0, dispersive, error=(error_model, kwargs))
+                    source, lens, P_in = _focus(design, grid, E, w0, dispersive, error=(error_model, kwargs),
+                                                 slice_thickness=slice_thickness, flat_side=flat_side)
                     radius = airy_radius(source.wavelength, lens)
                     for m, m_name in zip(metrics, metric_names):
                         bound = _bind_metric(m, ref_source=ref_source, P_in=P_in, radius=radius)
@@ -229,7 +242,8 @@ def run_sweep(config: dict, outdir) -> SweepResult:
     """Run the error sweep described by `config`; write the numbers and figures to `outdir`.
 
     Reads ``error``, ``sweep``, ``error_kwargs``, ``designs``, ``metrics``, ``energies``,
-    ``dispersive``, ``seeds`` and ``plot`` from the config (see ``studies/README.md``).
+    ``dispersive``, ``seeds``, ``slice_thickness`` and ``plot`` from the config (see
+    ``studies/README.md``).
     """
     from ..config import (design_from_config, grid_from_config, save_config, values_from_config)
     from ..optics import get_error
@@ -249,6 +263,7 @@ def run_sweep(config: dict, outdir) -> SweepResult:
         energies=config.get("energies"), w0=config["beam"].get("w0"),
         dispersive=config.get("dispersive", False), seeds=config.get("seeds"),
         keep_profiles=plot.get("slices", 0), name=config.get("name"),
+        slice_thickness=config.get("slice_thickness"), flat_side=config.get("flat_side", "upstream"),
     )
 
     save_sweep(result, outdir)

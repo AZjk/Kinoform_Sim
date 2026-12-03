@@ -85,13 +85,20 @@ def _axial_fwhm(z, values):
 
 
 def through_focus(case: LensCase, grid: GridSpec, z_values, window: FocalWindow, w0=None,
-                  energies=None, weights=None, max_points=512, verbose=True) -> ThroughFocusScan:
-    """Scan the focus of one lens over the planes `z_values` [m from the lens].
+                  energies=None, weights=None, max_points=512, verbose=True,
+                  slice_thickness=None, flat_side="upstream", full_width=False, z_nominal=None,
+                  **beam) -> ThroughFocusScan:
+    """Scan the focus of one lens over the planes `z_values` [m from the lens entrance plane].
 
     The beam passes through the lens once; that field is then propagated to each plane
     separately, on the zoomed `window` (see :func:`~kinoform_sim.evaluation.runner.focal_window`).
     `energies` and `weights` make the beam polychromatic. Up to `max_points` samples of
-    each intensity cut are kept.
+    each intensity cut are kept. `slice_thickness` replaces the thin-lens model by the
+    multislice one, and `tilt`, `source_distance`, `angles` and `angle_weights` are
+    passed on to :func:`~kinoform_sim.evaluation.runner.illuminate`. `full_width`
+    measures the FWHM on both sides of the peak (see
+    :func:`~kinoform_sim.evaluation.runner.collect_metrics`). The "nominal" metrics and
+    the focal shift refer to the plane `z_nominal`, by default the design focal plane f.
     """
     design = case.design
     z_values = np.asarray(z_values, dtype=float)
@@ -99,14 +106,16 @@ def through_focus(case: LensCase, grid: GridSpec, z_values, window: FocalWindow,
     propagator = ScaledAngularSpectrum(simulation, Rx=window.Rx, Ry=window.Ry)
     lens = design.build(simulation, errors=case.errors)
 
-    wave, P_in = illuminate(lens, design.energy, w0=w0, energies=energies, weights=weights)
+    wave, P_in = illuminate(lens, design.energy, w0=w0, energies=energies, weights=weights,
+                            slice_thickness=slice_thickness, flat_side=flat_side, **beam)
     behind_lens, z_lens = wave.field.copy(), wave.z
+    travelled = z_lens - lens.z            # 0 for a thin lens, the lens thickness otherwise
 
     def measure(z):
         # propagation overwrites the field, so every plane starts again from the lens
         wave.field, wave.z = behind_lens.copy(), z_lens
-        wave.propagate(z, propagator)
-        metrics = collect_metrics(P_in, wave, lens, case.name, design.wavelength)
+        wave.propagate(z - travelled if travelled else z, propagator)
+        metrics = collect_metrics(P_in, wave, lens, case.name, design.wavelength, full_width=full_width)
         return {key: float(metrics[key]) for key in _PLANE_METRICS}
 
     def central_cut():
@@ -133,9 +142,10 @@ def through_focus(case: LensCase, grid: GridSpec, z_values, window: FocalWindow,
     scan = ThroughFocusScan(name=case.name, z=z_values, f=design.f, curves=curves, x=x,
                             intensity=np.array(cuts))
     z_best = _refine_peak(z_values, curves["I_max"])
-    scan.nominal = measure(design.f)
+    z_nominal = design.f if z_nominal is None else float(z_nominal)
+    scan.nominal = measure(z_nominal)
     scan.best = {"z": z_best, **measure(z_best)}
-    scan.focal_shift = z_best - design.f
+    scan.focal_shift = z_best - z_nominal
     scan.depth_of_focus = _axial_fwhm(z_values, curves["I_max"])
     return scan
 
