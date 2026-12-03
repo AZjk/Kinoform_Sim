@@ -79,7 +79,9 @@ def main():
     metrics_list, focal_waves, per_seed = [], [], {}
     for entry in config["lenses"]:
         design = design_from_config(config, {"type": entry["type"]})
-        label = f"Manufactured {design.name}"
+        # `name` tells apart two lenses of the same type (e.g. one kinoform at two heights)
+        label = entry.get("name", f"Manufactured {design.name}")
+        stem = entry["name"].replace(" ", "_").replace(":", "to") if "name" in entry else design.name
 
         # the error stack is sized from the ideal lens: zone count and outermost zone width
         ideal = design.build(grid.build())
@@ -88,7 +90,7 @@ def main():
         fig, ax = plt.subplots(figsize=(6, 4))
         lens_error_profile(design, grid, error_stack(ideal, height, seeds[0]), ax=ax, r_limit=True, show=True,
                            title=f"Manufactured {design.name} Profile (Aspect Ratio ~{entry['ideal_aspect_ratio']}:1)",
-                           savepath=outdir / f"{design.name}_manufactured_profile.png")
+                           savepath=outdir / f"{stem}_manufactured_profile.png")
         plt.close(fig)
 
         per_seed[label] = []
@@ -101,9 +103,10 @@ def main():
 
             if k == 0:  # the first lens is the one shown in the table and the figures
                 h, outer_width = lens.zone_heights[-1], lens.zone_widths[-1]
-                print(f"[{design.name}] Outer zone height: {h}")
-                print(f"[{design.name}] Outer zone width: {outer_width}")
-                print(f"[{design.name}] Outer zone aspect ratio: {h/outer_width}")
+                print(f"[{label}] Outer zone height: {h}")
+                print(f"[{label}] Outer zone width: {outer_width}")
+                print(f"[{label}] Outer zone aspect ratio: {h/outer_width}")
+                metrics["zone_height"], metrics["aspect_ratio"] = float(h), float(h / outer_width)
                 metrics_list.append(metrics)
                 focal_waves.append((label, wave))
 

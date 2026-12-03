@@ -1,0 +1,13 @@
+# Zone-to-zone scatter of the fabrication errors, on a zone plate and on a kinoform at
+# two manufactured heights. Every lens is drawn 20 times.
+grid: {N: 200000}
+
+lenses:
+  - {name: "FZP 50:1", type: fzp, aspect_ratio: 50, ideal_aspect_ratio: 50}
+  - {name: "Kinoform 25:1", type: kinoform, aspect_ratio: 22, ideal_aspect_ratio: 25}
+  - {name: "Kinoform 50:1", type: kinoform, aspect_ratio: 42, ideal_aspect_ratio: 50}
+
+errors: random          # fixed = the same error on every zone; random = zone-to-zone scatter
+sigma_fraction: 0.1     # relative scatter of the per-zone values
+seed: 42                # first seed; the figures show this lens
+seeds: 20               # manufacture each lens this many times and report mean and spread
