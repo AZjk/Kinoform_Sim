@@ -21,6 +21,9 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest"]
+# GPU backend (kinoform_sim.backend): pick the extra that matches the CUDA version
+gpu-cuda12 = ["cupy-cuda12x"]
+gpu-cuda13 = ["cupy-cuda13x"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

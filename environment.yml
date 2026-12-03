@@ -15,3 +15,4 @@ dependencies:
   - ipython
   - ipykernel
   - pip
+  # optional GPU backend: pip install cupy-cuda13x (or cupy-cuda12x), matching the CUDA version

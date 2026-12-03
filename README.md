@@ -23,12 +23,14 @@ Kinoform_Sim/
 ├── pyproject.toml
 ├── environment.yml
 ├── src/kinoform_sim/
+│   ├── backend.py              # where propagation runs: numpy (CPU) or cupy (CUDA GPU)
 │   ├── optics/
 │   │   ├── base.py             # SimulationObject, Waveform, Aperture, ThinLens, Propagator
 │   │   ├── sources.py          # GaussianBeam, ConstantBeam, PolychromaticWaveform
 │   │   ├── apertures.py        # SingleSlit, CircularAperture; analytic DiffractionPatterns
 │   │   ├── propagators.py      # AngularSpectrum, ScaledAngularSpectrum (FFT + NUFFT)
 │   │   ├── multislice.py       # multislice(): the wave carried through the full lens thickness
+│   │   ├── gpu.py              # CuPy versions of the propagators (chirp-z transform for the zoom)
 │   │   ├── lenses/
 │   │   │   ├── base.py         # CircularLens, XrayLens, PhaseWrappedLens
 │   │   │   ├── refractive.py   # OpticalLens, XrayParabolicLens
@@ -79,6 +81,13 @@ pip install -e .
 
 `pip install -e .` makes `kinoform_sim` importable from anywhere, so the studies and tests work without path tricks, and edits to the source take effect immediately.
 
+For the optional GPU backend, add the CuPy wheel that matches the CUDA version on the machine:
+
+```bash
+pip install cupy-cuda13x        # CUDA 13; cupy-cuda12x for CUDA 12
+# or: pip install -e ".[gpu-cuda13]"
+```
+
 ---
 
 ## Running a study
@@ -88,6 +97,7 @@ python studies/sidewall_taper/run.py              # the sweep described in its c
 python studies/sidewall_taper/run.py -N 20000     # quick look on a coarser grid
 python studies/lens_comparison/run.py --dim 2 -N 2048
 python studies/polychromatic/run.py --spread 0.5 --samples 15
+python studies/lens_tilt/run.py --backend cupy    # propagate on a CUDA GPU (--device 1 for the second one)
 ```
 
 Every study reads `studies/baseline.yaml` (beam, lens, grid) and its own `config.yaml`, which only states what differs. Results go to `results/` inside the study folder: the numbers first (`.json` / `.npz`), then the figures, plus `config_used.yaml` recording exactly what was run. See [`studies/README.md`](studies/README.md) for the list of studies and the config format.
@@ -192,6 +202,28 @@ wave, P_in = focus(lens, AngularSpectrum(sim), design.energy, angles=angles, ang
 ```
 
 The tilt is computed in the frame of the beam: the beam stays along z and the lens is sheared, each depth z displaced sideways by (z − z_pivot)·tan(tilt), so the focus stays on the grid axis. `pivot` is the depth the lens rotates about (fraction of its thickness, default 0.5); moving it only translates the lens. Without `slice_thickness` the tilted lens is a thin lens of the thickness a straight ray crosses (`projected_thickness`). Tilt is 1-D only, and second-order terms in the angle are dropped. A tilted lens gives a lopsided focus, so `tilt_sweep` measures the FWHM on both sides of the peak (`full_width_half_maximum`); the default `FWHM` doubles the half width on one side, which is exact only for a symmetric focus. An angular spread uses the same field stack as a polychromatic beam, so the two cannot be combined.
+
+### GPU backend
+
+Free-space propagation and the walk through a thick lens can run on a CUDA GPU through CuPy. Nothing else changes: lenses, error models, metrics and plots stay on the CPU, and every function still takes and returns NumPy arrays.
+
+```python
+from kinoform_sim import backend
+
+backend.set_backend("cupy")                 # or device=1 for the second GPU; "numpy" switches back
+with backend.use_backend("cupy"):           # or only inside a block
+    wave, P_in = focus(lens, AngularSpectrum(sim), design.energy, slice_thickness=1e-7)
+```
+
+From outside Python: `--backend cupy [--device N]` on any study, or `KINOFORM_SIM_BACKEND=cupy` (and `KINOFORM_SIM_DEVICE=N`) in the environment. The default is `numpy`.
+
+| What moves to the GPU | Agreement with the CPU |
+|---|---|
+| `angular_spectrum_method` | rounding (1e-15) |
+| `multislice`, `projected_thickness` | rounding (1e-13) |
+| `scaled_angular_spectrum_method` | 1e-10: the CPU evaluates the zoomed inverse transform with a non-uniform FFT of tolerance 1e-8, the GPU exactly with a chirp-z transform |
+
+Measured on an NVIDIA H100 against a 128-core CPU, on the baseline grid (N = 150000, double precision): one propagation is 10 to 40 times faster, a 21-plane through-focus scan 5 times (thin lens) to 20 times (thick refractive lens), and the whole `lens_tilt` study takes 67 s instead of 17 min. Work that is not propagation is not accelerated: an error sweep of thin lenses at one plane spends its time building the lenses and runs at the same speed, and a 2-D lens comparison gains only a factor of two although its propagations are at least 25 times faster. With a single-precision grid the GPU result is the more accurate one, because the chirp-z transform works in double precision internally.
 
 ### The underlying classes
 
@@ -304,6 +336,8 @@ pytest                  # everything, about two minutes
 pytest -m "not slow"    # skip the long 2-D case
 ```
 
+`tests/test_backend.py` checks the GPU backend against the CPU one and is skipped on a machine without CuPy or a CUDA device.
+
 The tests compare the simulation with analytic results (Fraunhofer and Airy patterns, Gaussian beam propagation, power conservation, FWHM), check every error model, the seed statistics, the tolerance extraction, the through-focus scan, the multislice model, tilted lenses and divergent beams, and verify that each study config is valid. Several also save figures for inspection under `tests/test_figs/`.
 
 ---
@@ -321,3 +355,4 @@ The tests compare the simulation with analytic results (Fraunhofer and Airy patt
 | `numba` | JIT compilation for performance-critical loops |
 | `pyyaml` | Study configuration files |
 | `pytest` | Tests |
+| `cupy` (optional) | GPU backend for propagation and multislice |

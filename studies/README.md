@@ -6,6 +6,7 @@ One folder per study. Each holds a `config.yaml` and a `run.py` that imports `ki
 python studies/<study>/run.py                    # run it as configured
 python studies/<study>/run.py -N 20000           # coarser grid for a quick look
 python studies/<study>/run.py --dim 2 --precision single
+python studies/<study>/run.py --backend cupy      # propagate on a CUDA GPU; --device N picks one
 python studies/<study>/run.py --config path/to/other.yaml
 python studies/<study>/run.py --baseline path/to/other_baseline.yaml
 ```
