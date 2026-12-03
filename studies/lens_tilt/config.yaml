@@ -1,0 +1,37 @@
+# Lens tilted in the focusing plane: optical axis of the lens at an angle to the beam.
+multislice:
+  slice_thickness: 1.0e-7     # [m]
+  flat_side: upstream         # the substrate side faces the beam; each sweep is repeated with the lens reversed
+  pivot: 0.5                  # depth the lens rotates about, as a fraction of its thickness
+
+tilt: {start: 0.0, stop: 1.0e-2, num: 21}     # [rad]
+
+scan:
+  half_range_dof: 1.5         # every angle is scanned over f +/- this many depths of focus
+  num: 21
+  widths: 30
+
+# Each case is the baseline lens plus its own lens fields. The refractive lenses are
+# millimetres thick: they take thicker slices, rotate about their apex (pivot 0) and
+# have a much longer depth of focus, so their scan range is given in metres.
+cases:
+  - {name: Kinoform}
+  - {name: Zone plate, type: fzp}
+  - name: Parabolic lens
+    type: parabolic
+    slice_thickness: 1.0e-5
+    pivot: 0.0
+    tilt: {stop: 3.0e-3}
+    scan: {half_range: 6.0e-3, num: 25, widths: 200}
+  - name: Low-res. kinoform
+    f: 1.0
+    R: 5.0e-5
+    tilt: {stop: 1.0e-1}
+  - name: Low-res. parabolic lens
+    type: parabolic
+    f: 1.0
+    R: 5.0e-5
+    slice_thickness: 1.0e-6
+    pivot: 0.0
+    tilt: {stop: 5.0e-2}
+    scan: {half_range: 0.1, num: 21}

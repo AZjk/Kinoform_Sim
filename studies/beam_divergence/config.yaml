@@ -1,0 +1,18 @@
+# Divergent incident beams.
+
+# Extended source: incoherent beam with a Gaussian distribution of angles, rms width [rad].
+angular_spread:
+  values: [0.0, 2.0e-8, 5.0e-8, 1.0e-7, 1.5e-7, 2.0e-7, 3.0e-7, 5.0e-7, 7.0e-7, 1.0e-6, 1.5e-6, 2.0e-6]
+
+# Point source at a finite distance [m]: coherent beam with a curved wavefront.
+source_distance:
+  values: [200.0, 100.0, 60.0, 40.0, 30.0, 20.0, 10.0, 5.0, 3.0]
+  half_range_dof: 1.5         # each scan covers the image distance +/- this many depths of focus
+  num: 31
+  widths: 30
+
+cases:
+  - {name: Kinoform}
+  - {name: Zone plate, type: fzp}
+  - {name: Parabolic lens, type: parabolic}
+  - {name: Low-res. kinoform, f: 1.0, R: 5.0e-5}
