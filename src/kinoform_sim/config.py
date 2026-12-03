@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from . import backend
 from .evaluation.runner import GridSpec
 from .optics import LensDesign, get_error
 
@@ -161,7 +162,15 @@ def load_study(folder, description=None, argv=None):
     parser.add_argument("-N", type=int, default=None, help="grid points per transverse axis")
     parser.add_argument("--dim", type=int, choices=[1, 2], default=None, help="simulation dimensionality")
     parser.add_argument("--precision", choices=["single", "double"], default=None)
+    parser.add_argument("--backend", choices=list(backend.BACKENDS), default=None,
+                        help="where propagation runs: numpy (CPU, default) or cupy (CUDA GPU)")
+    parser.add_argument("--device", type=int, default=None, help="CUDA device index for --backend cupy")
     args = parser.parse_args(argv)
+
+    if args.backend is not None or args.device is not None:
+        backend.set_backend(args.backend or "cupy", args.device)
+    if backend.gpu_enabled():
+        print(f"Backend: {backend.describe()}")
 
     grid = {key: value for key, value in (("N", args.N), ("dim", args.dim), ("precision", args.precision))
             if value is not None}

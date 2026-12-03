@@ -8,6 +8,7 @@ import finufft as nufft
 from numba import njit
 
 pyfftw.interfaces.cache.enable()   # plan cache persists across calls
+from .. import backend
 from .base import SimulationObject, Waveform, Propagator
 
 class AngularSpectrum(Propagator):
@@ -65,6 +66,9 @@ def angular_spectrum_method(U: np.ndarray, wavelength: float, simulation: Simula
     Return
     - Uz: propagated wavefunction at distance dz
     '''
+    if backend.gpu_enabled():
+        from . import gpu
+        return gpu.angular_spectrum_method(U, wavelength, simulation, dz, n=n)
 
     # Parameters
     U = U.astype(simulation.complex_dtype, copy=False)
@@ -140,6 +144,9 @@ def scaled_angular_spectrum_method(U: np.ndarray, wavelength: float, simulation:
     Return
     - Uz: propagated wavefunction at distance dz
     '''
+    if backend.gpu_enabled():
+        from . import gpu
+        return gpu.scaled_angular_spectrum_method(U, wavelength, simulation, dz, n=n, Rx=Rx, Ry=Ry)
 
     U = U.astype(simulation.complex_dtype, copy=False)
     dim = simulation.dim
