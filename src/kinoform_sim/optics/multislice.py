@@ -21,6 +21,7 @@ import numpy as np
 import scipy.constants as const
 import pyfftw.interfaces.scipy_fft as fft_lib
 
+from .. import backend
 from .base import ThinLens, Waveform
 
 __all__ = ["multislice", "lens_thickness", "projected_thickness"]
@@ -33,49 +34,62 @@ def lens_thickness(lens: ThinLens) -> float:
     return float(np.max(np.asarray(lens.profile, dtype=np.float64)))
 
 
-def _vacuum_step(simulation, wavelength, dz):
+def _array_module():
+    """NumPy, or CuPy when the GPU backend is selected (see :mod:`kinoform_sim.backend`)."""
+    if backend.gpu_enabled():
+        import cupy
+        return cupy
+    return np
+
+
+def _to_host(array):
+    return array.get() if hasattr(array, "get") else array
+
+
+def _vacuum_step(simulation, wavelength, dz, xp=np):
     """Angular-spectrum transfer function of a vacuum step dz, in FFT ordering.
 
     The carrier ``exp(i k dz)`` is left out: it is a constant phase, and removing it
     keeps the exponent small enough for double precision.
     """
     K = 2 * const.pi / wavelength
-    kx = 2 * const.pi * np.fft.fftfreq(simulation.Nx, simulation.dx)
+    kx = 2 * const.pi * xp.fft.fftfreq(simulation.Nx, simulation.dx)
     k_perp2 = kx**2
     if simulation.dim == 2:
-        ky = 2 * const.pi * np.fft.fftfreq(simulation.Ny, simulation.dy)
-        kx, ky = np.meshgrid(kx, ky)
+        ky = 2 * const.pi * xp.fft.fftfreq(simulation.Ny, simulation.dy)
+        kx, ky = xp.meshgrid(kx, ky)
         k_perp2 = kx**2 + ky**2
     propagating = k_perp2 <= K**2
-    kz = np.sqrt(np.where(propagating, K**2 - k_perp2, 0.0))
-    return np.where(propagating, np.exp(1j * (kz - K) * dz), 0.0)
+    kz = xp.sqrt(xp.where(propagating, K**2 - k_perp2, 0.0))
+    return xp.where(propagating, xp.exp(1j * (kz - K) * dz), 0.0)
 
 
-def _slices(lens: ThinLens, slice_thickness, flat_side, tilt, pivot=0.5):
+def _slices(lens: ThinLens, slice_thickness, flat_side, tilt, pivot=0.5, xp=np):
     """Yield the material thickness [m] inside each slice, upstream slice first.
 
     Returns ``(T, dz, generator)``. With `tilt` the slices are displaced sideways, see
     the module docstring; `pivot` is the depth the lens rotates about, as a fraction of
-    its thickness (0 = entrance plane, 1 = exit plane).
+    its thickness (0 = entrance plane, 1 = exit plane). The slices are arrays of the
+    array module `xp`.
     """
     if flat_side not in FLAT_SIDES:
         raise ValueError(f"flat_side must be one of {FLAT_SIDES}")
     if tilt and lens.simulation.dim != 1:
         raise NotImplementedError("a tilted lens is implemented for 1-D simulations only")
-    profile = np.asarray(lens.profile, dtype=np.float64)
+    profile = xp.asarray(np.asarray(lens.profile, dtype=np.float64))
     T = float(profile.max())
     n_slices = max(1, int(np.ceil(T / slice_thickness - 1e-9))) if T > 0 else 0
     dz = T / n_slices if n_slices else 0.0
     slope = np.tan(tilt) if tilt else 0.0
-    x = np.asarray(lens.grid, dtype=np.float64) if slope else None
+    x = xp.asarray(np.asarray(lens.grid, dtype=np.float64)) if slope else None
 
     def generate():
         for j in range(n_slices):
             slice_bottom = j * dz if flat_side == "upstream" else T - (j + 1) * dz
-            material = np.clip(profile - slice_bottom, 0.0, dz)    # thickness of material in this slice
+            material = xp.clip(profile - slice_bottom, 0.0, dz)    # thickness of material in this slice
             if slope:
                 shift = ((j + 0.5) * dz - pivot * T) * slope
-                material = np.interp(x - shift, x, material, left=0.0, right=0.0)
+                material = xp.interp(x - shift, x, material, left=0.0, right=0.0)
             yield material
 
     return T, dz, generate()
@@ -89,11 +103,12 @@ def projected_thickness(lens: ThinLens, tilt=0.0, slice_thickness=1e-7, flat_sid
     lens, it gives the projection model of the tilted lens: the tilt changes the
     thickness each ray sees, but the wave still does not spread inside the lens.
     """
-    T, _, slices = _slices(lens, slice_thickness, flat_side, tilt, pivot)
-    total = np.zeros(np.shape(lens.profile), dtype=np.float64)
+    xp = _array_module()
+    T, _, slices = _slices(lens, slice_thickness, flat_side, tilt, pivot, xp)
+    total = xp.zeros(np.shape(lens.profile), dtype=np.float64)
     for material in slices:
         total += material
-    return total
+    return _to_host(total)
 
 
 def multislice(lens: ThinLens, wave: Waveform, slice_thickness=1e-7, flat_side="upstream", tilt=0.0,
@@ -124,25 +139,31 @@ def multislice(lens: ThinLens, wave: Waveform, slice_thickness=1e-7, flat_side="
     if np.ndim(wave.wavelength) > 0:
         raise NotImplementedError("multislice takes a monochromatic wave")
     simulation = lens.simulation
-    fft, ifft = (fft_lib.fft, fft_lib.ifft) if simulation.dim == 1 else (fft_lib.fft2, fft_lib.ifft2)
+    xp = _array_module()
+    if xp is np:
+        forward, inverse = (fft_lib.fft, fft_lib.ifft) if simulation.dim == 1 else (fft_lib.fft2, fft_lib.ifft2)
+        fft, ifft = (lambda a: forward(a, workers=-1)), (lambda a: inverse(a, workers=-1))
+    else:
+        fft, ifft = (xp.fft.fft, xp.fft.ifft) if simulation.dim == 1 else (xp.fft.fft2, xp.fft.ifft2)
 
-    T, dz, slices = _slices(lens, slice_thickness, flat_side, tilt, pivot)
+    T, dz, slices = _slices(lens, slice_thickness, flat_side, tilt, pivot, xp)
     field = np.asarray(wave.field, dtype=np.complex128) * lens.aperture_field
     if T <= 0:
         wave.field = field.astype(simulation.complex_dtype)
         return 0.0
+    field = xp.asarray(field)
 
     n_slices = int(round(T / dz))
     phase_per_metre = 1j * (2 * const.pi / wave.wavelength) * (complex(lens.n) - 1.0)
-    full_step = _vacuum_step(simulation, wave.wavelength, dz)
-    half_step = _vacuum_step(simulation, wave.wavelength, dz / 2)
+    full_step = _vacuum_step(simulation, wave.wavelength, dz, xp)
+    half_step = _vacuum_step(simulation, wave.wavelength, dz / 2, xp)
 
-    field = ifft(fft(field, workers=-1) * half_step, workers=-1)
+    field = ifft(fft(field) * half_step)
     for j, material in enumerate(slices):
-        field = field * np.exp(phase_per_metre * material)
+        field = field * xp.exp(phase_per_metre * material)
         step = full_step if j < n_slices - 1 else half_step
-        field = ifft(fft(field, workers=-1) * step, workers=-1)
+        field = ifft(fft(field) * step)
 
-    wave.field = field.astype(simulation.complex_dtype)
+    wave.field = _to_host(field).astype(simulation.complex_dtype)
     wave.z += T
     return T
