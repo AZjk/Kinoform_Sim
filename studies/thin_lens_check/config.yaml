@@ -1,0 +1,48 @@
+# Thin-lens (phase-screen) model against a multislice calculation through the lens.
+multislice:
+  slice_thickness: 1.0e-7     # [m]; the lens is cut into equal slices no thicker than this
+  flat_side: upstream         # upstream: substrate side faces the beam; downstream: relief faces it
+
+scan:
+  half_range_dof: 1.5         # both models are scanned over f +/- this many depths of focus
+  num: 31
+  widths: 30
+
+# Each case is the baseline lens plus its own lens fields and errors.
+cases:
+  - {name: Kinoform}
+  - {name: Zone plate, type: fzp}
+  - {name: Low-res. kinoform, f: 1.0, R: 5.0e-5}
+  - name: Kinoform, taper 20 nm
+    errors: [{model: kinoform_sidewall_taper, err: 2.0e-8, proportion: 1.0}]
+  - name: Kinoform, taper 50 nm
+    errors: [{model: kinoform_sidewall_taper, err: 5.0e-8, proportion: 1.0}]
+  - name: Kinoform, shrink 50 nm
+    errors: [{model: kinoform_zone_shrink, err: 5.0e-8}]
+  - name: Kinoform, height 50%
+    errors: [{model: kinoform_height_shrink, height: 0.5, proportion: true}]
+  - name: Kinoform, height 18%
+    errors: [{model: kinoform_height_shrink, height: 0.18, proportion: true}]
+
+# Slice thicknesses [m] tried on the first case.
+convergence: [2.0e-6, 1.0e-6, 5.0e-7, 2.0e-7, 1.0e-7, 5.0e-8]
+
+# Error sweeps run with both models on the baseline lens.
+sweeps:
+  - name: Sidewall taper
+    error: kinoform_sidewall_taper
+    param: err
+    start: 0.0
+    stop: 1.0e-7
+    num: 21
+    error_kwargs: {proportion: 1.0}
+    xlabel: "Taper [nm]"
+    x_scale_factor: 1.0e+9
+  - name: Zone height
+    error: kinoform_height_shrink
+    param: height
+    start: 1.0
+    stop: 0.1
+    num: 19
+    error_kwargs: {proportion: true}
+    xlabel: "Height proportion"
